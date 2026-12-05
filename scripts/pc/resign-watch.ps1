@@ -7,6 +7,11 @@ always on, so it watches for that:
 
   * Whenever it can reach the MacBook, it reads when the signature on the iPhone expires
     (~/.config/bike-dash/state.json there) and keeps a copy in pc-data\resign-watch.json.
+  * The heads-up (Leon, 4 Dec 2026): on an evening when a re-sign is due at 8 pm, the 19:55 run
+    sends "Bike Dash re-signs at 8 pm: open the MacBook", whether or not the MacBook answers,
+    so there's time to open it and unlock the iPhone before the 8 pm try. It counts as that
+    evening's alert, so the one below doesn't repeat it. Tapping it opens the Server Monitor's
+    Backups & expiry page, which has a "Re-sign now" button.
   * When a re-sign is due and it hasn't reached the MacBook for 30 minutes, it sends the
     ntfy alert "Bike Dash: open the MacBook": only between 8 pm and midnight, at most every
     8 hours (so once an evening), high priority in the last 12 hours, and once a day after it
@@ -22,7 +27,8 @@ always on, so it watches for that:
   resign-watch.ps1 -Test        send a TEST alert in the real format
   resign-watch.ps1 -SetExpiry '2026-11-12 22:14'
                                 tell it the expiry while the MacBook can't be reached
-  resign-watch.ps1 -Register    create or update the scheduled task (no admin needed)
+  resign-watch.ps1 -Register    create or update the scheduled task (no admin needed): every 10
+                                minutes at :05, :15 ... :55, so one run lands at 19:55
 
 The ntfy settings come from the system monitor's .env: the same topic as the MacBook's.
 Keep this file ASCII: Windows PowerShell 5.1 reads it as ANSI.
@@ -57,6 +63,9 @@ $UrgentHours        = 12   # high priority in the last 12 hours
 $LastNightHours     = 28   # the night before it runs out: under this much left ...
 $NightEndHour       = 8    # ... from 20:00 until 8 am (refresh.sh's LAST_NIGHT, NIGHT_UNTIL)
 $LastNightRepeatMin = 15   # ... alerts every 15 minutes (every 20 in practice: this runs every 10)
+$ReSignHour         = 20   # the MacBook's first try of the evening (refresh.sh EVENING_FROM)
+$HeadsUpMinutes     = 10   # the heads-up comes from a run in the 10 minutes before it (the 19:55 run)
+$ClickUrl = 'https://jlmoh.com/server-monitor/backups#resign'   # tapping an alert opens "Re-sign now"
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 $Fix = 'Open it on the charger with your iPhone on home Wi-Fi, and it re-signs by itself.'
 
@@ -90,7 +99,7 @@ function Send-Ntfy([string]$Title, [string]$Message, [string]$Priority) {
     $config = Read-DotEnv $NtfyEnvFile
     if (-not $config.NTFY_TOPIC) { throw "NTFY_TOPIC is missing from $NtfyEnvFile" }
     $server = if ($config.NTFY_SERVER) { $config.NTFY_SERVER.TrimEnd('/') } else { 'https://ntfy.sh' }
-    $headers = @{ Title = $Title; Priority = $Priority; Tags = 'bike' }
+    $headers = @{ Title = $Title; Priority = $Priority; Tags = 'bike'; Click = $ClickUrl }
     Invoke-RestMethod -Method Post -Uri "$server/$($config.NTFY_TOPIC)" -Headers $headers `
         -Body ([Text.Encoding]::UTF8.GetBytes($Message)) -ContentType 'text/plain; charset=utf-8' -TimeoutSec 15 | Out-Null
 }
@@ -155,11 +164,37 @@ function Get-Alert($State, [long]$Now, [bool]$Reachable) {
     $expiry = [long]$State.expiresAt
     $left = $expiry - $Now
     $when = Format-When $expiry
-    if ($left -gt $RenewWithinHours * 3600) {
+    # The heads-up run (19:50 to 20:00) asks whether it's due at 8 pm, when the MacBook tries.
+    $local = ConvertFrom-Epoch $Now
+    $eightPm = ConvertTo-Epoch $local.Date.AddHours($ReSignHour)
+    $headsUp = $Now -lt $eightPm -and ($eightPm - $Now) -le $HeadsUpMinutes * 60
+    $leftThen = if ($headsUp) { $expiry - $eightPm } else { $left }
+    if ($leftThen -gt $RenewWithinHours * 3600) {
         return @{ Send = $false; Why = "Not due: it expires $when, $([math]::Floor($left / 3600)) h from now." }
     }
     $expired = $left -le 0
     $status = if ($expired) { "Expired ($when)" } else { "Due (expires $when)" }
+    $kind = if ($expired) { 'expired' } else { 'due' }
+    if ($headsUp) {
+        # Sent whatever the MacBook's state: a lid-shut MacBook can still answer for a moment, and
+        # the iPhone has to be unlocked as well. The usual repeat gap applies, so it's once an evening.
+        $repeatSec = if ($expired) { $ExpiredRepeatHours * 3600 } else { $RepeatHours * 3600 }
+        if ($State.lastAlertAt -and [long]$State.alertedExpiry -eq $expiry -and $State.alertKind -eq $kind -and
+            ($Now - [long]$State.lastAlertAt) -lt $repeatSec) {
+            return @{ Send = $false; Why = "$status; heads-up time, but told at $(Format-When $State.lastAlertAt) already." }
+        }
+        $priority = if ($expired -or $left -lt $LastNightHours * 3600) { 'high' } else { 'default' }
+        $do = 'Open it on the charger now, with your iPhone unlocked on home Wi-Fi, and it re-signs at 8 pm.'
+        if ($expired) {
+            return @{ Send = $true; Kind = $kind; Why = "${status}: heads-up before the 8 pm re-sign."; Priority = $priority
+                      Title = 'Bike Dash has expired: open the MacBook'
+                      Body = "Bike Dash won't open until it's re-signed. $do" }
+        }
+        $lead = if ($left -lt $LastNightHours * 3600) { "Last evening before it runs out. " } else { '' }
+        return @{ Send = $true; Kind = $kind; Why = "${status}: heads-up before the 8 pm re-sign."; Priority = $priority
+                  Title = 'Bike Dash re-signs at 8 pm: open the MacBook'
+                  Body = "${lead}$do It expires $when." }
+    }
     if ($Reachable) {
         return @{ Send = $false; Why = "$status, and the MacBook is reachable: its own job re-signs it." }
     }
@@ -174,7 +209,6 @@ function Get-Alert($State, [long]$Now, [bool]$Reachable) {
     }
     # The repeat gap only counts alerts of the same kind, so the first "has expired" comes at
     # the next daytime run rather than a day after the last "open the MacBook".
-    $kind = if ($expired) { 'expired' } else { 'due' }
     $repeatSec = if ($lastNight) { $LastNightRepeatMin * 60 } elseif ($expired) { $ExpiredRepeatHours * 3600 } else { $RepeatHours * 3600 }
     $repeatText = if ($lastNight) { "$LastNightRepeatMin min (the night before it runs out)" } elseif ($expired) { "$ExpiredRepeatHours h" } else { "$RepeatHours h" }
     if ($State.lastAlertAt -and [long]$State.alertedExpiry -eq $expiry -and $State.alertKind -eq $kind -and
@@ -196,13 +230,16 @@ try {
         # conhost --headless runs PowerShell without flashing a window every 10 minutes.
         $action = New-ScheduledTaskAction -Execute 'conhost.exe' `
             -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 10)
+        # Runs at :05, :15 ... :55, so one lands at 19:55 for the heads-up.
+        $start = (Get-Date).Date.AddHours((Get-Date).Hour).AddMinutes(5)
+        while ($start -le (Get-Date).AddSeconds(30)) { $start = $start.AddMinutes(10) }
+        $trigger = New-ScheduledTaskTrigger -Once -At $start -RepetitionInterval (New-TimeSpan -Minutes 10)
         $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable `
             -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
         Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
             -Description 'Bike Dash: ntfy alert when a re-sign is due and the MacBook is asleep or off (scripts\pc\resign-watch.ps1)' -Force | Out-Null
-        Write-Host "Registered '$TaskName' (every 10 minutes, while you're logged in)"
+        Write-Host "Registered '$TaskName' (every 10 minutes from $($start.ToString('HH:mm')), while you're logged in)"
         exit 0
     }
 

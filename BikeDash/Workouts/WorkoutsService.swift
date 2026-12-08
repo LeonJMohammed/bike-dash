@@ -31,6 +31,18 @@ struct WorkoutsService {
         return list
     }
 
+    /// The Garmin Connect calendar's bike workouts on a day ("YYYY-MM-DD").
+    func scheduled(on day: String) async throws -> WorkoutList {
+        var components = URLComponents(url: baseURL.appendingPathComponent("garmin/scheduled"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "date", value: day)]
+        guard let url = components?.url else { throw Failure.server("bad_url") }
+        let data = try await get(url, timeout: 90)
+        guard let list = try? JSONDecoder().decode(WorkoutList.self, from: data) else {
+            throw Failure.server("bad_reply")
+        }
+        return list
+    }
+
     func workout(_ summary: WorkoutSummary) async throws -> Workout {
         let url = baseURL.appendingPathComponent(summary.source).appendingPathComponent(summary.nativeID)
         let data = try await get(url, timeout: 60)
@@ -75,6 +87,8 @@ struct WorkoutsService {
             switch code {
             case "hub_unreadable": return "The home PC couldn't read Training Hub's workouts. Try again in a moment."
             case "source_not_available": return "That source isn't available yet."
+            case "garmin_login": return "Garmin Connect needs signing in again on the PC (npm run garmin-login in Training Hub), and there's no saved copy yet."
+            case "garmin_unavailable": return "Garmin Connect didn't answer, and there's no saved copy yet. Try again in a few minutes."
             case "not_found": return "That workout isn't in Training Hub any more."
             default: return "The home PC couldn't get the workouts (\(code))."
             }

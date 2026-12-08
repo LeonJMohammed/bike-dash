@@ -14,7 +14,15 @@
 //   hub     Training Hub's Workout builder: data/workouts.json in the race-tracker folder, read
 //           straight from the file (Training Hub writes it atomically). Only bike legs: a brick
 //           gives its bike leg, named "<workout> (bike)"; run and swim workouts are left out.
-//   garmin  Garmin Connect's workout library (not yet: phase 3 of the workouts brief).
+//   garmin  Garmin Connect's workout library, through Training Hub's Garmin helper
+//           (race-tracker/garmin/bike_workouts.py, its venv and its sign-in); the phone never
+//           talks to Garmin. Cycling workouts only (a multisport one gives its bike segment,
+//           "<name> (bike)"). Every good answer is cached in pc-data/workouts-cache, so when
+//           Garmin fails the last good one comes back with stale: true instead of an error.
+//
+//   GET /bike-dash/workouts/garmin/scheduled?date=YYYY-MM-DD   Authorization: Bearer <app key>
+//       -> { source: "garmin", date, stale, workouts: [summary + scheduledFrom] }: the Garmin
+//          calendar's bike workouts that day, including an adaptive plan's (Garmin Coach).
 //
 // Common format (the app never needs to know where a workout came from):
 //   { id, source, name, sport: "cycling", updatedAt, totalSeconds, totalIsEstimate, stepCount,
@@ -32,6 +40,7 @@
 // (data/garmin/raw/performance.json.gz, refreshed by its daily Garmin sync).
 'use strict';
 
+const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -40,6 +49,39 @@ const { isRoutesConfigured, isAppKey } = require('./strava-routes');
 const WORKOUTS_BASE = '/bike-dash/workouts';
 const SOURCES = ['hub', 'garmin'];
 const HUB_ID = /^[A-Za-z0-9-]{1,64}(\.[0-9]{1,2})?$/;
+const GARMIN_ID = /^[0-9]{1,20}$/;
+const GARMIN_TIMEOUT_MS = 90_000;
+
+/**
+ * Runs Training Hub's Garmin helper (race-tracker/garmin/bike_workouts.py, in its own venv,
+ * with the sign-in Training Hub keeps) and resolves to its one JSON line.
+ */
+function defaultRunGarmin(config) {
+  return (args) => new Promise((resolve) => {
+    execFile(config.garminPython, ['-I', config.garminScript, ...args],
+      { timeout: GARMIN_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024 },
+      (error, stdout) => {
+        try { resolve(JSON.parse(String(stdout).trim().split(/\r?\n/).pop())); } catch { resolve({ ok: false, error: error ? 'helper_failed' : 'bad_reply' }); }
+      });
+  });
+}
+
+/** The last good Garmin answers, one JSON file each, so a Garmin problem serves them as stale. */
+function fileCache(dir) {
+  const file = (key) => path.join(dir, `${key.replace(/[^A-Za-z0-9-]/g, '_')}.json`);
+  return {
+    read(key) {
+      try { return JSON.parse(fs.readFileSync(file(key), 'utf8')).value; } catch { return undefined; }
+    },
+    write(key, value) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file(key) + '.tmp', JSON.stringify({ at: new Date().toISOString(), value }));
+        fs.renameSync(file(key) + '.tmp', file(key));
+      } catch { /* a cache that can't be written only loses the stale copy */ }
+    },
+  };
+}
 
 const STEP_NAME = {
   warmup: 'Warm-up', interval: 'Interval', recovery: 'Recovery', rest: 'Rest', cooldown: 'Cool-down', other: 'Step',
@@ -170,6 +212,97 @@ function hubWorkouts(template, zones) {
   });
 }
 
+// ---- Garmin Connect workouts → the common format ----
+
+const GARMIN_STEP_TYPES = ['warmup', 'interval', 'recovery', 'rest', 'cooldown', 'other'];
+
+/** Garmin's end condition → a duration. Anything Bike Dash can't measure (calories, power) is open. */
+function garminDuration(s) {
+  const key = String((s.endCondition && s.endCondition.conditionTypeKey) || '');
+  const value = Number(s.endConditionValue);
+  if ((key === 'time' || key === 'fixed.rest') && value > 0) return { kind: 'time', seconds: Math.round(value) };
+  if (key === 'distance' && value > 0) return { kind: 'distance', meters: value };
+  if (key === 'heart.rate' && value > 0) {
+    // Garmin keeps a "<" or ">" alongside; without one, "until it drops below" is the common use.
+    const compare = String(s.endConditionCompare || '').toLowerCase();
+    return { kind: compare === 'gt' || compare === '>' ? 'hrAbove' : 'hrBelow', bpm: Math.round(value) };
+  }
+  return { kind: 'lapButton' };
+}
+
+/** Garmin's target (or secondary target, with `prefix` "secondary") → a target. */
+function garminTarget(s, zones, prefix = '') {
+  const type = s[prefix ? 'secondaryTargetType' : 'targetType'];
+  const key = String((type && type.workoutTargetTypeKey) || 'no.target');
+  const one = Number(s[prefix ? 'secondaryTargetValueOne' : 'targetValueOne']);
+  const two = Number(s[prefix ? 'secondaryTargetValueTwo' : 'targetValueTwo']);
+  const zone = Number(s[prefix ? 'secondaryZoneNumber' : 'zoneNumber']);
+  const low = Math.min(one, two), high = Math.max(one, two);
+  const hasRange = one > 0 && two > 0;
+  switch (key) {
+    case 'heart.rate.zone': {
+      if (zone >= 1 && zone <= 5) {
+        const z = zones.find((x) => x.zone === zone);
+        if (z) return { kind: 'hrZone', zone, low: z.low, high: z.high };
+      }
+      return hasRange ? { kind: 'hrRange', low: Math.round(low), high: Math.round(high) } : { kind: 'none' };
+    }
+    case 'cadence':
+    case 'cadence.zone':
+      return hasRange ? { kind: 'cadence', low: Math.round(low), high: Math.round(high) } : { kind: 'none' };
+    case 'speed.zone':
+    case 'pace.zone':
+      // Garmin keeps speed in m/s.
+      return hasRange ? { kind: 'speed', low: Math.round(low * 36) / 10, high: Math.round(high * 36) / 10 } : { kind: 'none' };
+    case 'power.zone':
+      return hasRange ? { kind: 'power', low: Math.round(low), high: Math.round(high) } : { kind: 'none' };
+    default:
+      return { kind: 'none' };
+  }
+}
+
+function garminSteps(steps, zones) {
+  return (Array.isArray(steps) ? steps : [])
+    .slice()
+    .sort((a, b) => Number(a.stepOrder) - Number(b.stepOrder))
+    .map((s) => {
+      if (s.type === 'RepeatGroupDTO' || (s.stepType && s.stepType.stepTypeKey === 'repeat')) {
+        return { type: 'repeat', count: Math.max(1, Math.round(Number(s.numberOfIterations) || 1)), steps: garminSteps(s.workoutSteps, zones) };
+      }
+      const key = String((s.stepType && s.stepType.stepTypeKey) || 'other');
+      const type = GARMIN_STEP_TYPES.includes(key) ? key : 'other';
+      const step = { type, name: STEP_NAME[type], duration: garminDuration(s), target: garminTarget(s, zones) };
+      const secondary = garminTarget(s, zones, 'secondary');
+      if (secondary.kind !== 'none') step.secondaryTarget = secondary;
+      if (typeof s.description === 'string' && s.description.trim()) step.notes = s.description.trim();
+      return step;
+    });
+}
+
+/**
+ * A Garmin Connect workout as the common format: its cycling segment. A multisport workout
+ * (a brick) gives its bike segment, "<name> (bike)"; one without a bike segment gives nothing.
+ */
+function garminWorkout(detail, zones) {
+  if (!detail || !detail.workoutId) return null;
+  const segments = Array.isArray(detail.workoutSegments) ? detail.workoutSegments : [];
+  const sportOf = (x) => String((x && x.sportType && x.sportType.sportTypeKey) || '').toLowerCase();
+  const bike = segments.filter((s) => sportOf(s) === 'cycling' || (!sportOf(s) && sportOf(detail) === 'cycling'));
+  if (!bike.length) return null;
+  const steps = garminSteps(bike.flatMap((s) => s.workoutSteps || []), zones.zones);
+  const multi = sportOf(detail) === 'multi_sport' || segments.length > bike.length;
+  return {
+    id: `garmin-${detail.workoutId}`,
+    source: 'garmin',
+    name: `${String(detail.workoutName || 'Workout')}${multi ? ' (bike)' : ''}`,
+    sport: 'cycling',
+    updatedAt: detail.updatedDate || detail.createdDate || null,
+    ...totals(steps),
+    hrZones: zones,
+    steps,
+  };
+}
+
 function summary(w) {
   const { id, source, name, sport, updatedAt, totalSeconds, totalIsEstimate, stepCount } = w;
   return { id, source, name, sport, updatedAt, totalSeconds, totalIsEstimate, stepCount };
@@ -179,7 +312,7 @@ function summary(w) {
  * The workouts endpoints. `handle(req, url)` resolves to { status, json }.
  * `readFile` is for tests (path → Buffer, throws like fs.readFileSync).
  */
-function createWorkouts(config, { readFile = fs.readFileSync } = {}) {
+function createWorkouts(config, { readFile = fs.readFileSync, runGarmin = defaultRunGarmin(config), cache = fileCache(config.cacheDir) } = {}) {
   const dataDir = config.trainingHubData;
 
   function hrZones() {
@@ -215,15 +348,81 @@ function createWorkouts(config, { readFile = fs.readFileSync } = {}) {
     return hubTemplates().flatMap((t) => hubWorkouts(t, zones));
   }
 
-  function list(source) {
-    if (source !== 'hub') throw new WorkoutsError(404, 'source_not_available');
-    const workouts = hubAll().map(summary)
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  const newestFirst = (a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+
+  /**
+   * Runs the Garmin helper. A good answer is cached; when Garmin fails (sign-in expired,
+   * no connection), the last good answer comes back with stale: true instead of an error.
+   */
+  async function garmin(args, cacheKey, shape) {
+    let out;
+    try {
+      out = await runGarmin(args);
+    } catch {
+      out = { ok: false, error: 'helper_failed' };
+    }
+    if (out && out.ok) {
+      const value = shape(out);
+      cache.write(cacheKey, value);
+      return { value, stale: false };
+    }
+    const cached = cache.read(cacheKey);
+    if (cached !== undefined) return { value: cached, stale: true };
+    throw new WorkoutsError(503, out && out.needsLogin ? 'garmin_login' : 'garmin_unavailable');
+  }
+
+  async function garminList() {
+    const { value, stale } = await garmin(['list'], 'garmin-list', (out) => (out.workouts || []).map((w) => ({
+      id: `garmin-${w.workoutId}`,
+      source: 'garmin',
+      name: `${String(w.workoutName || 'Workout')}${w.sportTypeKey === 'multi_sport' ? ' (bike)' : ''}`,
+      sport: 'cycling',
+      updatedAt: w.updatedDate || null,
+      totalSeconds: Number(w.estimatedDurationInSecs) || null,
+      totalIsEstimate: true,
+      stepCount: null,
+    })));
+    return { status: 200, json: { source: 'garmin', stale, workouts: value.slice().sort(newestFirst) } };
+  }
+
+  async function garminOne(native) {
+    if (!GARMIN_ID.test(native)) throw new WorkoutsError(400, 'bad_workout_id');
+    const zones = hrZones();
+    const { value, stale } = await garmin(['get', native], `garmin-${native}`, (out) => garminWorkout(out.workout, zones));
+    if (!value) throw new WorkoutsError(404, 'not_found');   // no bike segment
+    return { value, stale };
+  }
+
+  /** The Garmin calendar's bike workouts on a day (adaptive plans' too). */
+  async function garminScheduled(day) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) throw new WorkoutsError(400, 'bad_date');
+    const { value: items, stale } = await garmin(['scheduled', day], `garmin-scheduled-${day}`, (out) => out.items || []);
+    const workouts = [];
+    let anyStale = stale;
+    for (const item of items) {
+      if (!['cycling', 'multi_sport', ''].includes(String(item.sportTypeKey || ''))) continue;
+      try {
+        const one = await garminOne(String(item.workoutId));
+        anyStale = anyStale || one.stale;
+        workouts.push({ ...summary(one.value), scheduledFrom: item.from || 'calendar' });
+      } catch (e) {
+        if (!(e instanceof WorkoutsError) || e.status !== 404) throw e;
+      }
+    }
+    return { status: 200, json: { source: 'garmin', date: day, stale: anyStale, workouts } };
+  }
+
+  async function list(source) {
+    if (source === 'garmin') return garminList();
+    const workouts = hubAll().map(summary).sort(newestFirst);
     return { status: 200, json: { source, stale: false, workouts } };
   }
 
-  function one(source, id) {
-    if (source !== 'hub') throw new WorkoutsError(404, 'source_not_available');
+  async function one(source, id) {
+    if (source === 'garmin') {
+      const { value, stale } = await garminOne(id.startsWith('garmin-') ? id.slice(7) : id);
+      return { status: 200, json: { ...value, stale } };
+    }
     const native = id.startsWith('hub-') ? id.slice(4) : id;
     if (!HUB_ID.test(native)) throw new WorkoutsError(400, 'bad_workout_id');
     const found = hubAll().find((w) => w.id === `hub-${native}`);
@@ -257,7 +456,8 @@ function createWorkouts(config, { readFile = fs.readFileSync } = {}) {
     const source = detail ? detail[1] : (url.searchParams.get('source') || 'hub');
     if (!SOURCES.includes(source)) return { status: 400, json: { error: 'unknown_source' } };
     try {
-      return detail ? one(source, decodeURIComponent(detail[2])) : list(source);
+      if (route === '/garmin/scheduled') return await garminScheduled(url.searchParams.get('date'));
+      return detail ? await one(source, decodeURIComponent(detail[2])) : await list(source);
     } catch (e) {
       if (!(e instanceof WorkoutsError)) throw e;
       return { status: e.status, json: { error: e.code } };
@@ -268,5 +468,5 @@ function createWorkouts(config, { readFile = fs.readFileSync } = {}) {
 }
 
 module.exports = {
-  WORKOUTS_BASE, createWorkouts, hubWorkouts, zonesFromGarmin, zonesFromMax, flatten, totals,
+  WORKOUTS_BASE, createWorkouts, hubWorkouts, garminWorkout, zonesFromGarmin, zonesFromMax, flatten, totals,
 };

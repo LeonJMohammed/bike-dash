@@ -50,7 +50,8 @@ enum DemoMode {
                      workouts: WorkoutLibrary) {
         spotify.loadDemo()
         loadRoutes(routes, pick: scene == "idle" || followsRoute)
-        workouts.loadDemo(demoWorkouts, arm: scene == "idle" || runsWorkout ? sweetSpot : nil)
+        workouts.loadDemo(demoWorkouts, garmin: garminWorkouts, today: [garminWorkouts[0]],
+                          arm: scene == "idle" || runsWorkout ? sweetSpot : nil)
         switch scene {
         case "idle":
             break
@@ -271,6 +272,24 @@ enum DemoMode {
         ]),
         .step(WorkoutStep(type: .cooldown, name: "Cool-down", duration: .lapButton)),
     ])
+
+    /// Garmin Connect's library (`-workoutSource garmin`), the first on today's calendar.
+    private static let garminWorkouts: [Workout] = [
+        Workout(id: "garmin-1800000001", source: "garmin", name: "Over-unders 4 × 6 min", updatedAt: "2026-12-06T09:00:00.0",
+                hrZones: garminZones, steps: [
+            .step(WorkoutStep(type: .warmup, name: "Warm-up", duration: .time(600), target: hrZone(2))),
+            .repeat(count: 4, steps: [
+                .step(WorkoutStep(type: .interval, name: "Interval", duration: .time(360),
+                                  target: WorkoutTarget(kind: .speed, low: 30, high: 34))),
+                .step(WorkoutStep(type: .recovery, name: "Recovery", duration: .hrBelow(125))),
+            ]),
+            .step(WorkoutStep(type: .cooldown, name: "Cool-down", duration: .lapButton)),
+        ]),
+        Workout(id: "garmin-1800000002", source: "garmin", name: "Brick 1/2 – Bike (Brick: bike 20 km + run 5 km)",
+                updatedAt: "2026-11-28T00:07:07.0", hrZones: garminZones, steps: [
+            .step(WorkoutStep(type: .interval, name: "Interval", duration: .distance(20_000))),
+        ]),
+    ]
 
     private static let demoWorkouts: [Workout] = [
         sweetSpot,

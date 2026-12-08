@@ -65,6 +65,10 @@ function configFrom(env) {
     routesKeyId: env.ROUTES_KEY_ID || '',
     // Workouts (workouts.js): Training Hub's data folder
     trainingHubData: env.TRAINING_HUB_DATA || path.join(__dirname, '..', '..', 'race-tracker', 'data'),
+    // Garmin Connect workouts: Training Hub's Garmin helper in its own venv, and our cache
+    garminPython: env.GARMIN_PYTHON || path.join(__dirname, '..', '..', 'race-tracker', 'garmin', '.venv', 'Scripts', 'python.exe'),
+    garminScript: env.GARMIN_SCRIPT || path.join(__dirname, '..', '..', 'race-tracker', 'garmin', 'bike_workouts.py'),
+    cacheDir: env.WORKOUTS_CACHE || path.join(__dirname, '..', 'pc-data', 'workouts-cache'),
   };
 }
 

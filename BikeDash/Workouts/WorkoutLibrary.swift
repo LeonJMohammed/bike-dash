@@ -24,19 +24,31 @@ final class WorkoutLibrary {
         case notSetUp
     }
 
-    /// Where the list comes from: "hub" (Training Hub) for now.
-    private(set) var source = "hub"
+    /// The two places workouts come from; the last one chosen is remembered.
+    enum Source: String, CaseIterable, Identifiable {
+        case hub, garmin
+        var id: String { rawValue }
+        var title: String { self == .hub ? "Training Hub" : "Garmin Connect" }
+    }
+
+    private(set) var source: Source
     private(set) var listed: [WorkoutSummary] = []
     /// The PC sent its cached copy (a Garmin Connect sign-in problem).
     private(set) var stale = false
     private(set) var listState: ListState = .idle
+    /// Bike workouts on the Garmin Connect calendar today (the Today card).
+    private(set) var today: [WorkoutSummary] = []
+    private(set) var todayStale = false
     private(set) var saved: [SavedWorkout] = []
     private(set) var armedID: String?
 
     static let armedKey = "armedWorkout"
+    static let sourceKey = "workoutSource"
     private let service = WorkoutsService.configured
+    @ObservationIgnored private var demoLists: [Source: [WorkoutSummary]] = [:]
 
     init() {
+        source = Source(rawValue: UserDefaults.standard.string(forKey: Self.sourceKey) ?? "") ?? .hub
         guard !DemoMode.isOn else { return }
         load()
         armedID = UserDefaults.standard.string(forKey: Self.armedKey)
@@ -56,6 +68,21 @@ final class WorkoutLibrary {
 
     // MARK: - The list
 
+    /// Training Hub or Garmin Connect: the list switches and refreshes.
+    func setSource(_ new: Source) async {
+        guard new != source else { return }
+        source = new
+        UserDefaults.standard.set(new.rawValue, forKey: Self.sourceKey)
+        listed = []
+        stale = false
+        if DemoMode.isOn {
+            listed = demoLists[new] ?? []
+            return
+        }
+        await refresh()
+    }
+
+    /// The list for the chosen source, and today's Garmin calendar, side by side.
     func refresh() async {
         guard !DemoMode.isOn else { return }
         guard let service else {
@@ -63,16 +90,36 @@ final class WorkoutLibrary {
             return
         }
         listState = .loading
+        let wanted = source
+        async let todayList = try? service.scheduled(on: Self.todayString())
         do {
-            let list = try await service.list(source: source)
+            let list = try await service.list(source: wanted.rawValue)
+            guard wanted == source else { return }   // switched while it loaded
             listed = list.workouts
             stale = list.stale
             listState = .loaded
         } catch let failure as WorkoutsService.Failure {
-            listState = .failed(failure)
+            if wanted == source { listState = .failed(failure) }
         } catch {
-            listState = .failed(.offline)
+            if wanted == source { listState = .failed(.offline) }
         }
+        if let calendar = await todayList {
+            today = calendar.workouts
+            todayStale = calendar.stale
+        }
+    }
+
+    /// The Today card's one tap: download it (or use the phone's copy) and arm it.
+    func armToday(_ summary: WorkoutSummary) async throws {
+        arm(try await open(summary))
+    }
+
+    static func todayString(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
     }
 
     // MARK: - Opening and arming
@@ -118,11 +165,15 @@ final class WorkoutLibrary {
 
     // MARK: - Demo
 
-    /// Simulator screenshots: listed workouts, all saved, one armed (or none).
-    func loadDemo(_ workouts: [Workout], arm armedWorkout: Workout?) {
-        listed = workouts.map(WorkoutSummary.init)
+    /// Simulator screenshots: listed workouts for each source, all saved, one
+    /// armed (or none), and today's Garmin calendar.
+    func loadDemo(_ workouts: [Workout], garmin: [Workout] = [], today todays: [Workout] = [], arm armedWorkout: Workout?) {
+        demoLists = [.hub: workouts.map(WorkoutSummary.init), .garmin: garmin.map(WorkoutSummary.init)]
+        listed = demoLists[source] ?? []
+        stale = source == .garmin
         listState = .loaded
-        saved = workouts.map { SavedWorkout(workout: $0, savedAt: Date()) }
+        today = todays.map(WorkoutSummary.init)
+        saved = (workouts + garmin).map { SavedWorkout(workout: $0, savedAt: Date()) }
         armedID = armedWorkout?.id
     }
 

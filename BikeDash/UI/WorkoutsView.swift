@@ -17,10 +17,13 @@ struct WorkoutsView: View {
     /// `-page workoutPreview` opens the armed workout at launch (simulator screenshots).
     @State private var path: [WorkoutRef] = []
     @State private var openedDemoPage = false
+    @State private var todayError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                sourceSection
+                todaySection
                 nextRideSection
                 savedSection
                 listedSection
@@ -47,6 +50,63 @@ struct WorkoutsView: View {
                       let id = library.armedID, let saved = library.savedWorkout(id: id) else { return }
                 openedDemoPage = true
                 path = [.saved(saved)]
+            }
+        }
+    }
+
+    private var sourceSection: some View {
+        Section {
+            Picker("Source", selection: Binding(
+                get: { library.source },
+                set: { new in Task { await library.setSource(new) } }
+            )) {
+                ForEach(WorkoutLibrary.Source.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
+    }
+
+    /// Today's bike workout on the Garmin Connect calendar, one tap from armed.
+    @ViewBuilder private var todaySection: some View {
+        if !library.today.isEmpty {
+            Section {
+                ForEach(library.today) { summary in
+                    VStack(alignment: .leading, spacing: 10) {
+                        NavigationLink(value: WorkoutRef.listed(summary)) {
+                            WorkoutRow(summary: summary, detail: "On the Garmin calendar today", stale: library.todayStale,
+                                       highlighted: summary.id == library.armedID)
+                        }
+                        if summary.id == library.armedID {
+                            Label("Armed for the next ride", systemImage: "checkmark.circle.fill")
+                                .font(.headline)
+                                .foregroundStyle(Theme.workout)
+                        } else {
+                            Button {
+                                Task {
+                                    do { try await library.armToday(summary) } catch let failure as WorkoutsService.Failure {
+                                        todayError = WorkoutsService.message(failure)
+                                    } catch {
+                                        todayError = error.localizedDescription
+                                    }
+                                }
+                            } label: {
+                                Text("USE FOR NEXT RIDE")
+                                    .font(Theme.pillLabel)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .background(Capsule().fill(Theme.red))
+                                    .foregroundStyle(Color.white)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if let todayError {
+                    Text(todayError).foregroundStyle(Theme.warning)
+                }
+            } header: {
+                Text("Today")
             }
         }
     }
@@ -106,7 +166,9 @@ struct WorkoutsView: View {
                     .foregroundStyle(Theme.warning)
             case .loaded:
                 if library.listed.isEmpty {
-                    Text("No bike workouts in Training Hub yet. Build one in its Workouts tab, save it, then pull down to refresh.")
+                    Text(library.source == .hub
+                         ? "No bike workouts in Training Hub yet. Build one in its Workouts tab, save it, then pull down to refresh."
+                         : "No cycling workouts in your Garmin Connect library. Make one in the Garmin Connect app, then pull down to refresh.")
                         .foregroundStyle(Theme.dim)
                 }
                 ForEach(library.listed) { summary in
@@ -117,7 +179,11 @@ struct WorkoutsView: View {
                 }
             }
         } header: {
-            Text("Training Hub")
+            Text(library.source.title)
+        } footer: {
+            if library.stale, library.listState == .loaded {
+                Text("Garmin Connect couldn't be reached from the PC, so this is the last list it got (STALE).")
+            }
         }
     }
 

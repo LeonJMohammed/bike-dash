@@ -144,6 +144,18 @@ The same PC service, the same port 3010 and the same launcher also serve your sa
   - It shares the Spotify paths' limit of 30 requests a minute per address.
   - GPX files are capped at 15 MB.
 
+### Workouts service (home PC)
+The same PC service, port and launcher serve bike workouts for the coming Workouts screen, at `https://jlmoh.com/bike-dash/workouts`. Code in `server/workouts.js`, tests in `server/workouts.test.js`. It uses the routes app key (same auth), so the phone needs no new secret.
+- **Endpoints:**
+  - `GET ?source=hub` returns `{ source, stale, workouts: [{ id, source, name, sport, totalSeconds, totalIsEstimate, stepCount, updatedAt }] }`, newest first. `stepCount` counts repeats expanded; `totalIsEstimate` is true when a step isn't timed (distance at the target speed or 25 km/h, a lap-button step as 5 minutes).
+  - `GET <source>/<id>` returns one workout in the common format: `steps` of `{ type, name, duration, target, notes? }` and `{ type: "repeat", count, steps }`, plus `hrZones`. The format is written out at the top of `server/workouts.js`. The id works with or without its `hub-` prefix.
+  - `GET health` returns `{ ok, configured, hub: { ok, workouts }, hrZones }`.
+  - `source=garmin` answers `source_not_available` until the Garmin Connect source is built (the brief's last step).
+- **Training Hub is the source of truth.** The service reads `race-tracker\data\workouts.json` straight from disk (Training Hub writes it atomically). Only bike legs come out: a brick gives its bike leg as "<name> (bike)", and run and swim workouts are left out. Training Hub's targets map to `hrZone`, `hrRange`, `cadence`, `speed` (km/h) and `power`; "open" is `none`.
+- **HR zones in bpm** come from the Garmin heart rate zones Training Hub's daily Garmin sync keeps (`data\garmin\raw\performance.json.gz`; the cycling set if Garmin has one). Without them, Garmin's default 50/60/70/80/90 % of Training Hub's max heart rate. `hrZones.from` says which (`garmin` or `max`).
+- **Settings in `server/.env`:** `TRAINING_HUB_DATA` only if Training Hub's `data` folder ever moves (default: `..\race-tracker\data` next to this repo).
+- **Access and monitoring:** the tunnel route `/bike-dash/workouts` is in `.cloudflared\config.yml` and needs the same Cloudflare Access **Bypass** as the routes. "Bike Dash Workouts" in the System Monitor and the Server Monitor watches `health` (default priority, no restart).
+
 ## Simulator screenshots
 `ssh mac 'bash ~/bike-dash/scripts/sim-shot.sh <name> -demo ride|fallback|lap|paused|finished|idle|history|route|routeTurn|offRoute [-sheet routes|history|settings] [-page sensors|sensorData|routePreview]'` builds for the iPhone simulator and saves `/tmp/bike-dash-<name>.png` on the Mac. Demo mode fakes the data and touches no hardware; the ride scenes send the packets the sensors would, so the sensor maths runs as on the bike, and `fallback` has the speed sensor switched off.
 

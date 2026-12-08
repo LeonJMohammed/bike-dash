@@ -12,7 +12,8 @@
 // it's useless, and only this service can use it. Codes and tokens are never logged.
 //
 // The same service (same port, same launcher) also serves Strava routes for the Routes screen,
-// under /bike-dash/routes/...: see strava-routes.js.
+// under /bike-dash/routes/...: see strava-routes.js; and workouts from Training Hub, under
+// /bike-dash/workouts/...: see workouts.js (same app key as the routes).
 //
 //   node server/spotify-token-service.js                    run the service
 //   node server/spotify-token-service.js mint-routes-key    print a new app key for the routes
@@ -26,6 +27,7 @@ const http = require('http');
 const path = require('path');
 const { seal, open } = require('./seal');
 const routesApi = require('./strava-routes');
+const workoutsApi = require('./workouts');
 
 const BASE = '/bike-dash/spotify';
 const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
@@ -61,6 +63,8 @@ function configFrom(env) {
     raceTrackerUrl: env.RACE_TRACKER_TOKEN_URL || 'http://127.0.0.1:3003/race-tracker/api/strava/token',
     raceTrackerSecret: env.RACE_TRACKER_SECRET || '',
     routesKeyId: env.ROUTES_KEY_ID || '',
+    // Workouts (workouts.js): Training Hub's data folder
+    trainingHubData: env.TRAINING_HUB_DATA || path.join(__dirname, '..', '..', 'race-tracker', 'data'),
   };
 }
 
@@ -162,10 +166,11 @@ function log(line) {
   console.log(`${new Date().toISOString()}  ${line}`);
 }
 
-function createServer(config, { fetchImpl = fetch, quiet = false, now } = {}) {
+function createServer(config, { fetchImpl = fetch, quiet = false, now, readFile } = {}) {
   const allow = rateLimiter(RATE_LIMIT);
   const note = quiet ? () => {} : log;
   const routes = routesApi.createRoutes(config, { fetchImpl, now });
+  const workouts = workoutsApi.createWorkouts(config, readFile ? { readFile } : {});
 
   return http.createServer(async (req, res) => {
     const send = (status, body) => {
@@ -192,6 +197,25 @@ function createServer(config, { fetchImpl = fetch, quiet = false, now } = {}) {
       if (out.text !== undefined) {
         res.writeHead(out.status, { 'Content-Type': out.type, 'Cache-Control': 'no-store' });
         return res.end(out.text);
+      }
+      return send(out.status, out.json);
+    }
+
+    const W = workoutsApi.WORKOUTS_BASE;
+    if (url.pathname === W || url.pathname.startsWith(W + '/')) {
+      const sub = url.pathname.slice(W.length) || '/';
+      const who = req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '?';
+      if (sub !== '/health' && !allow(who)) { note(`workouts${sub} 429 (rate limit)`); return send(429, { error: 'too_many_requests' }); }
+      let out;
+      try {
+        out = await workouts.handle(req, url);
+      } catch (e) {
+        note(`workouts${sub} 500 (${e && e.message})`);
+        return send(500, { error: 'internal' });
+      }
+      if (sub !== '/health' || out.json.ok === false) {
+        // Workout ids are fine to log; the app key never is.
+        note(`workouts${sub}${url.search} ${out.status}${out.json && out.json.error ? ` (${out.json.error})` : ''}`);
       }
       return send(out.status, out.json);
     }
@@ -249,5 +273,6 @@ if (require.main === module && process.argv[2] === 'mint-routes-key') {
       (isConfigured(config) ? '' : ' -- NOT CONFIGURED: fill in .env (see .env.example)'));
     log(`Strava routes on http://127.0.0.1:${config.port}${routesApi.ROUTES_BASE}` +
       (routesApi.isRoutesConfigured(config) ? '' : ' -- NOT CONFIGURED: RACE_TRACKER_SECRET and ROUTES_KEY_ID in .env'));
+    log(`Workouts on http://127.0.0.1:${config.port}${workoutsApi.WORKOUTS_BASE} (Training Hub data: ${config.trainingHubData})`);
   });
 }

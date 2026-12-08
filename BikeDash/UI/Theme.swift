@@ -13,6 +13,12 @@ enum Theme {
     static let outline = Color(white: 0.35)
     /// The route line and route markers: the app icon's cyan (#06b6d4).
     static let route = Color(red: 0.024, green: 0.714, blue: 0.831)
+    /// The workout button, rows and line: lime, apart from the route's cyan.
+    static let workout = Color(red: 0.64, green: 0.90, blue: 0.21)
+    /// The target gauge, as on a Garmin Edge: blue below, green in range, red above.
+    static let gaugeBelow = Color(red: 0.23, green: 0.53, blue: 1.0)
+    static let gaugeIn = Color(red: 0.20, green: 0.80, blue: 0.35)
+    static let gaugeAbove = Color(red: 0.95, green: 0.22, blue: 0.20)
 
     /// Settings keys (read with @AppStorage).
     static let rideThemeKey = "rideTheme"

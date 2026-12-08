@@ -68,6 +68,12 @@ struct HistoryRow: View {
                     .foregroundStyle(Theme.route)
                     .lineLimit(1)
             }
+            if let workout = record.workout {
+                Label(workout.name + (workout.scoreText.map { " · \($0) in target" } ?? ""), systemImage: "chart.bar.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.workout)
+                    .lineLimit(1)
+            }
         }
         .padding(.vertical, 6)
         // The divider starts at the row's edge, not at the route label's text.

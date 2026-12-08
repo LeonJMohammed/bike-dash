@@ -5,10 +5,11 @@ struct RootView: View {
     let spotify: SpotifyController
     let history: RideHistory
     let routes: RouteLibrary
+    let workouts: WorkoutLibrary
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        MainView(ride: ride, spotify: spotify, history: history, routes: routes)
+        MainView(ride: ride, spotify: spotify, history: history, routes: routes, workouts: workouts)
             // Any touch brightens a dimmed ride screen.
             .background(WindowTouchHook { ride.wakeScreen() })
             .onOpenURL { url in
@@ -35,7 +36,7 @@ struct RootView: View {
             }
             .task {
                 if DemoMode.isOn {
-                    DemoMode.load(ride: ride, spotify: spotify, history: history, routes: routes)
+                    DemoMode.load(ride: ride, spotify: spotify, history: history, routes: routes, workouts: workouts)
                 }
             }
     }

@@ -22,6 +22,8 @@ public struct RideRecord: Codable, Hashable, Identifiable, Sendable {
     /// The phone battery in percent at the start and end, when iOS said.
     public var batteryAtStart: Int? = nil
     public var batteryAtEnd: Int? = nil
+    /// The workout ridden, with how each step went (kept on the phone only).
+    public var workout: WorkoutResult? = nil
 
     /// "Battery 92% → 81%", when both ends are known.
     public var batteryText: String? {
@@ -64,7 +66,8 @@ extension RideSession {
             laps: laps,
             routeName: routeName,
             batteryAtStart: batteryAtStart,
-            batteryAtEnd: batteryAtEnd
+            batteryAtEnd: batteryAtEnd,
+            workout: workoutResult
         )
     }
 }

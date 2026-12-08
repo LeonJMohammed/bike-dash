@@ -41,6 +41,10 @@ struct RideLiveActivity: Widget {
                             .font(LiveFonts.middle)
                     }
                     .padding(.horizontal, 6)
+                    if state.workoutStep != nil {
+                        WorkoutLine(state: state)
+                            .padding(.horizontal, 6)
+                    }
                     if state.paused {
                         Text("PAUSED")
                             .font(LiveFonts.label)
@@ -74,6 +78,7 @@ private enum LiveColours {
     static let paused = Color.yellow
     static let accent = Color(red: 0.02, green: 0.71, blue: 0.83)  // the app icon's cyan
     static let dim = Color(white: 0.6)
+    static let workout = Color(red: 0.64, green: 0.90, blue: 0.21)  // the app's workout lime
 }
 
 private enum LiveFonts {
@@ -96,6 +101,35 @@ private struct RideClock: View {
             Text(state.movingTimeText)
                 .foregroundStyle(LiveColours.paused)
         }
+    }
+}
+
+/// The workout step: its name, what's left (counting down by itself for a timed
+/// step) and the target range.
+private struct WorkoutLine: View {
+    let state: RideActivityState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(state.workoutStep ?? "")
+                .foregroundStyle(LiveColours.workout)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let ends = state.workoutStepEnds, ends > Date() {
+                Text(timerInterval: Date()...ends, countsDown: true)
+                    .monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 70, alignment: .trailing)
+            } else if let left = state.workoutLeft {
+                Text(left)
+            }
+            if let target = state.workoutTarget {
+                Text(target)
+                    .foregroundStyle(LiveColours.dim)
+                    .lineLimit(1)
+            }
+        }
+        .font(LiveFonts.middle)
     }
 }
 
@@ -140,6 +174,9 @@ private struct LockScreenRide: View {
                 cell(Text(state.heartRateText).foregroundStyle(LiveColours.heart), "bpm")
                 cell(RideClock(state: state), "time")
                 cell(Text(state.distanceText), "km")
+            }
+            if state.workoutStep != nil {
+                WorkoutLine(state: state)
             }
         }
         .padding(14)

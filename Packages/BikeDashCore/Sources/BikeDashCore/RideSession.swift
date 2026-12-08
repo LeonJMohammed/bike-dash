@@ -84,6 +84,8 @@ public struct RideSession: Sendable {
         public var routeName: String?
         public var batteryAtStart: Int?
         public var batteryAtEnd: Int?
+        /// The workout ridden, if any (set by the app as it goes and at the end).
+        public var workoutResult: WorkoutResult?
     }
 
     /// Can change mid-ride (the auto-pause switch in Settings).
@@ -105,6 +107,8 @@ public struct RideSession: Sendable {
     /// The phone battery in percent at the start and end (set by the app).
     public var batteryAtStart: Int?
     public var batteryAtEnd: Int?
+    /// The workout ridden on this ride, if any (set by the app).
+    public var workoutResult: WorkoutResult?
 
     private var movingBefore: TimeInterval = 0
     private var altitude = AscentCounter()
@@ -150,6 +154,7 @@ public struct RideSession: Sendable {
         routeName = snapshot.routeName
         batteryAtStart = snapshot.batteryAtStart
         batteryAtEnd = snapshot.batteryAtEnd
+        workoutResult = snapshot.workoutResult
     }
 
     public var snapshot: Snapshot {
@@ -171,7 +176,8 @@ public struct RideSession: Sendable {
             cadenceSamples: cadenceSamples,
             routeName: routeName,
             batteryAtStart: batteryAtStart,
-            batteryAtEnd: batteryAtEnd
+            batteryAtEnd: batteryAtEnd,
+            workoutResult: workoutResult
         )
     }
 

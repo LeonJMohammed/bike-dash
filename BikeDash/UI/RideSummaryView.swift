@@ -35,6 +35,11 @@ struct RideSummaryView: View {
                         .foregroundStyle(Theme.dim)
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 12)
+                    if let workout = record.workout {
+                        HorizontalRule()
+                        WorkoutSummarySection(result: workout)
+                            .padding(.vertical, 14)
+                    }
                     if !record.splits.isEmpty {
                         HorizontalRule()
                         SplitsTable(laps: record.splits)
@@ -78,6 +83,72 @@ struct RideSummaryView: View {
             MetricTile(label: rightLabel, value: rightValue, size: 54)
         }
         .frame(height: 110)
+    }
+}
+
+/// The workout ridden: total time, steps done or skipped, time in the target,
+/// and each step planned against actual with its averages and time in range.
+struct WorkoutSummarySection: View {
+    let result: WorkoutResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("WORKOUT · \(result.name.uppercased())")
+                .font(Theme.label)
+                .foregroundStyle(Theme.workout)
+                .lineLimit(2)
+            HStack(spacing: 0) {
+                MetricTile(label: "TIME", value: WorkoutFormat.clock(result.seconds), size: 40)
+                VerticalRule()
+                MetricTile(label: "IN TARGET", value: result.scoreText ?? "--", size: 40)
+                VerticalRule()
+                MetricTile(label: "STEPS", value: "\(result.completed)/\(result.total)", size: 40)
+            }
+            .frame(height: 90)
+            Text(stepsLine)
+                .font(.footnote)
+                .foregroundStyle(Theme.dim)
+            Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 8) {
+                GridRow {
+                    Text("STEP").gridColumnAlignment(.leading)
+                    Text("PLAN")
+                    Text("TIME")
+                    Text("BPM")
+                    Text("RPM")
+                    Text("KM/H")
+                    Text("IN")
+                }
+                .font(Theme.tileLabel)
+                .foregroundStyle(Theme.dim)
+                ForEach(result.steps.filter { $0.status != .notReached }) { step in
+                    GridRow {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2).fill(step.kind.colour).frame(width: 5, height: 16)
+                            Text(step.name).lineLimit(1)
+                        }
+                        .gridColumnAlignment(.leading)
+                        Text(step.planned).foregroundStyle(Theme.dim)
+                        Text(WorkoutFormat.clock(step.seconds))
+                            .foregroundStyle(step.status == .skipped ? Theme.warning : Color.white)
+                        Text(step.averageHeartRate.map { "\(Int($0.rounded()))" } ?? "--")
+                        Text(step.averageCadence.map { "\(Int($0.rounded()))" } ?? "--")
+                        Text(step.averageSpeedKph.map { String(format: "%.1f", $0) } ?? "--")
+                        Text(step.inRange.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+                    }
+                    .font(.system(size: 17, weight: .semibold).width(.condensed).monospacedDigit())
+                    .foregroundStyle(Color.white)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var stepsLine: String {
+        var parts = ["\(result.completed) of \(result.total) steps done"]
+        if result.skipped > 0 { parts.append("\(result.skipped) skipped (orange)") }
+        if result.endedEarly { parts.append("ended early") }
+        return parts.joined(separator: " · ") + ". Kept on this phone only; the watch has the recording."
     }
 }
 

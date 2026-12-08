@@ -3,12 +3,15 @@ import SwiftUI
 
 /// Small ride buttons (Start; Pause, Lap and Hold to stop while riding; Resume
 /// and Hold to stop while paused) with the Settings button at the end, and
-/// Routes and History too when no ride is under way.
+/// Routes, Workouts and History too when no ride is under way.
 struct RideControlRow: View {
     let ride: RideController
     /// A route is picked for the next ride: the map button turns cyan.
     var routePicked = false
+    /// A workout is armed for the next ride: the bars button turns lime.
+    var workoutArmed = false
     var showRoutes: () -> Void = {}
+    var showWorkouts: () -> Void = {}
     let showHistory: () -> Void
     let showSettings: () -> Void
 
@@ -30,6 +33,7 @@ struct RideControlRow: View {
             // Routes and History wait until the ride is over, to make room for LAP.
             if !ride.session.isActive {
                 CircleButton(symbol: "map", tint: routePicked ? Theme.route : nil, action: showRoutes)
+                CircleButton(symbol: "chart.bar.fill", tint: workoutArmed ? Theme.workout : nil, action: showWorkouts)
                 CircleButton(symbol: "clock", action: showHistory)
             }
             CircleButton(symbol: "gearshape.fill", action: showSettings)

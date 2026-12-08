@@ -15,6 +15,14 @@ public struct RideActivityState: Codable, Hashable, Sendable {
     /// count up on its own between updates. Nil while paused.
     public var clockStart: Date?
     public var paused: Bool
+    /// The workout step on the lock screen (nil without a workout).
+    public var workoutStep: String? = nil
+    /// "85–95 rpm"; nil for no target.
+    public var workoutTarget: String? = nil
+    /// A timed step while riding: when it ends, so the lock screen counts down by itself.
+    public var workoutStepEnds: Date? = nil
+    /// Otherwise what's left as text: "1.2 km", "3:20" (paused), "open".
+    public var workoutLeft: String? = nil
 
     public init(
         speed: Double?,
@@ -58,7 +66,8 @@ public struct RideActivityState: Codable, Hashable, Sendable {
     func looksDifferent(from other: RideActivityState) -> Bool {
         speedText != other.speedText || heartRateText != other.heartRateText
             || cadenceText != other.cadenceText || distanceText != other.distanceText
-            || paused != other.paused
+            || paused != other.paused || workoutStep != other.workoutStep
+            || workoutLeft != other.workoutLeft || workoutTarget != other.workoutTarget
     }
 }
 
@@ -78,7 +87,7 @@ public struct LiveActivityThrottle: Sendable {
     public mutating func shouldSend(_ state: RideActivityState, at now: Date) -> Bool {
         let send: Bool
         if let lastSent, let lastSentAt {
-            if state.paused != lastSent.paused {
+            if state.paused != lastSent.paused || state.workoutStep != lastSent.workoutStep {
                 send = true
             } else {
                 send = now.timeIntervalSince(lastSentAt) >= minInterval && state.looksDifferent(from: lastSent)

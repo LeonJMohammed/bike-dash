@@ -30,6 +30,12 @@ final class RideController {
     let routes: RouteLibrary
     /// Following the picked route, while a ride with one is under way.
     private(set) var navigator: RouteNavigator?
+    /// The workout armed for the next ride; it clears when a ride that ran it ends.
+    let workouts: WorkoutLibrary
+    /// The workout being ridden (and, once done, its page until closed).
+    private(set) var workout: WorkoutRunner?
+    /// An eat / drink reminder held back while a workout banner is up.
+    @ObservationIgnored private var reminderPending = false
     let dimmer = ScreenDimmer()
     let liveActivity = LiveActivityController()
     /// Bumped when a tap on the Live Activity asks for the ride screen, so any
@@ -81,8 +87,10 @@ final class RideController {
         location: LocationService,
         altimeter: AltimeterService,
         history: RideHistory,
-        routes: RouteLibrary
+        routes: RouteLibrary,
+        workouts: WorkoutLibrary
     ) {
+        self.workouts = workouts
         self.heartRate = heartRate
         self.sensors = sensors
         self.location = location
@@ -133,13 +141,18 @@ final class RideController {
 
     // MARK: - Controls
 
-    func start(at time: Date = Date()) {
+    /// START. With a workout armed, the ride runs it unless `withWorkout` is
+    /// false ("Ride without workout", which keeps it armed).
+    func start(at time: Date = Date(), withWorkout: Bool = true) {
         session.resetAltitudeReference()
         altimeter.start()
         session.batteryAtStart = Battery.percent()
         session.start(at: time)
         // Before the speed source is picked, so GPS starts for the route.
         startNavigation()
+        if withWorkout, let armed = workouts.armed {
+            startWorkout(WorkoutRunner(workout: armed, movingTime: 0, distance: 0))
+        }
         refreshSource(at: time)
         startTicker()
         updateScreenLock()
@@ -179,11 +192,19 @@ final class RideController {
         dismissLap()
         liveActivity.end(activityState(at: Date()))
         refreshSource(at: Date())
+        if let runner = workout {
+            if runner.isRunning { runner.end() }
+            session.workoutResult = runner.engine.result()
+        }
         if let record = session.record() {
             history.add(record)
         }
         // A route was for this ride only (Leon's choice): the next is a normal ride.
         routes.rideFinished()
+        // So is the workout, if this ride ran it.
+        workouts.rideFinished(ranWorkout: session.workoutResult?.workoutID)
+        workout = nil
+        deleteWorkoutSave()
         navigator = nil
         updateGPS()
         updateScreenLock()
@@ -193,6 +214,8 @@ final class RideController {
     /// Clears the summary for the next ride.
     func newRide() {
         navigator = nil
+        workout = nil
+        deleteWorkoutSave()
         session = RideSession(settings: Self.sessionSettings(autoPause: autoPause, source: picker.source, autoLapKm: autoLapKm))
         lapsSeen = 0
         dismissLap()
@@ -213,11 +236,64 @@ final class RideController {
         session.settings = Self.sessionSettings(autoPause: autoPause, source: picker.source, autoLapKm: km)
     }
 
-    /// The LAP button: ends the lap under way and shows it.
+    /// The LAP button: ends the lap under way and shows it. On a workout ride it
+    /// also moves on to the next step, as on the Edge (the step page stays up).
     func lap() {
         session.lap(at: Date())
-        showNewLaps()
+        if let runner = workout, runner.isRunning {
+            runner.next(.lap)
+            lapsSeen = session.laps.count
+        } else {
+            showNewLaps()
+        }
         save()
+    }
+
+    // MARK: - Workout
+
+    /// The workout page's END (a 1-second hold): the ride goes on as a normal ride.
+    func endWorkout() {
+        guard let runner = workout else { return }
+        runner.end()
+        session.workoutResult = runner.engine.result()
+        workout = nil
+        deleteWorkoutSave()
+        save()
+    }
+
+    /// CLOSE on a finished workout's page.
+    func closeWorkoutPage() {
+        guard let runner = workout, !runner.isRunning else { return }
+        session.workoutResult = runner.engine.result()
+        workout = nil
+        deleteWorkoutSave()
+        save()
+    }
+
+    /// A workout banner (the 3-2-1 "Next", a new step) is on screen.
+    var workoutBannerShowing: Bool { workout?.banner != nil }
+
+    private func startWorkout(_ runner: WorkoutRunner) {
+        runner.onWake = { [weak self] in self?.wakeScreen() }
+        workout = runner
+        session.workoutResult = runner.engine.result()
+    }
+
+    /// Once a second: the workout gets the ride's time, distance and readings.
+    private func feedWorkout(at now: Date) {
+        guard let runner = workout else { return }
+        let sample = WorkoutSample(
+            movingTime: session.movingTime(at: now),
+            distance: session.distance,
+            heartRate: heartRate.bpm(at: now).map(Double.init),
+            cadence: sensors.cadence(at: now),
+            speedKph: speed(at: now).map { $0 * 3.6 }
+        )
+        let wasRunning = runner.isRunning
+        runner.update(sample, at: now)
+        if wasRunning, !runner.isRunning { session.workoutResult = runner.engine.result() }
+        // Keep the screen bright through a banner.
+        if runner.banner != nil { dimmer.wake(at: now) }
     }
 
     /// A tap on the lap summary: back to the ride numbers early.
@@ -261,6 +337,17 @@ final class RideController {
     /// Demo mode only: heart rate samples for a replayed ride.
     func addDemoHeartRate(_ bpm: Int) {
         session.addHeartRate(bpm)
+    }
+
+    /// Demo mode only: a workout from part-way through a replayed ride.
+    func startDemoWorkout(_ workout: Workout, at time: Date) {
+        startWorkout(WorkoutRunner(workout: workout, movingTime: session.movingTime(at: time), distance: session.distance))
+    }
+
+    /// Demo mode only: one replayed second of the workout.
+    func demoWorkoutSecond(at time: Date, heartRate: Double, cadence: Double, speedKph: Double) {
+        workout?.update(WorkoutSample(movingTime: session.movingTime(at: time), distance: session.distance,
+                                      heartRate: heartRate, cadence: cadence, speedKph: speedKph), at: time)
     }
 
     /// Demo mode only: cadence samples for a replayed ride's laps.
@@ -323,13 +410,31 @@ final class RideController {
 
     /// The ride's numbers for the Live Activity.
     private func activityState(at now: Date) -> RideActivityState {
-        RideActivityState(
+        var state = RideActivityState(
             session: session,
             speed: speed(at: now),
             heartRate: heartRate.bpm(at: now),
             cadence: sensors.cadence(at: now),
             at: now
         )
+        if let engine = workout?.engine, !engine.isFinished, let step = engine.current?.step {
+            state.workoutStep = step.name
+            state.workoutTarget = step.target.kind == .none ? nil : WorkoutFormat.target(step.target)
+            switch engine.progress {
+            case .time(let left, _):
+                // A timed step counts down on the lock screen by itself while riding.
+                if session.state == .riding {
+                    state.workoutStepEnds = now.addingTimeInterval(left)
+                } else {
+                    state.workoutLeft = WorkoutFormat.clock(left)
+                }
+            case .distance(let left, _):
+                state.workoutLeft = WorkoutFormat.metres((left / 50).rounded(.up) * 50)
+            case .open, .heartRate, nil:
+                state.workoutLeft = "open"
+            }
+        }
+        return state
     }
 
     /// Called often (ticks, sensor packets, fixes, heart rate) so the Live
@@ -350,16 +455,25 @@ final class RideController {
         )
         switch change {
         case .show:
-            reminderShowing = true
-            UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            AudioServicesPlaySystemSound(1007)  // the tri-tone; silent with the ringer off
+            // Never on top of a workout banner: it waits for the banner to go.
+            if workoutBannerShowing { reminderPending = true } else { showReminder() }
         case .hide:
             reminderShowing = false
+            reminderPending = false
         case nil:
-            break
+            if reminderPending, !workoutBannerShowing {
+                reminderPending = false
+                showReminder()
+            }
         }
         // Keep the screen bright while the banner is up.
         if reminderShowing { dimmer.wake(at: now) }
+    }
+
+    private func showReminder() {
+        reminderShowing = true
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        AudioServicesPlaySystemSound(1007)  // the tri-tone; silent with the ringer off
     }
 
     private func restartReminder() {
@@ -482,7 +596,8 @@ final class RideController {
     private func showNewLaps() {
         guard session.laps.count > lapsSeen else { return }
         lapsSeen = session.laps.count
-        guard session.isActive, let lap = session.laps.last,
+        // On a workout ride the step page stays up; laps still go in the summary.
+        guard session.isActive, workout?.isRunning != true, let lap = session.laps.last,
               Date().timeIntervalSince(lap.endedAt) < Self.lapShowFor else { return }
         lapShowing = lap
         lapShownAt = Date()
@@ -520,6 +635,7 @@ final class RideController {
         if let lapShownAt, now.timeIntervalSince(lapShownAt) >= Self.lapShowFor {
             dismissLap()
         }
+        feedWorkout(at: now)
         updateReminder(at: now)
         // Keep the screen bright while a turn is coming up.
         if navigator?.turn != nil { dimmer.wake(at: now) }
@@ -539,8 +655,14 @@ final class RideController {
             .appendingPathComponent("ride.json")
     }
 
+    /// The workout being ridden, so it carries on if the app closes mid-ride.
+    private var workoutSaveURL: URL {
+        saveURL.deletingLastPathComponent().appendingPathComponent("workout-run.json")
+    }
+
     private func save() {
         lastSavedAt = Date()
+        if let runner = workout { session.workoutResult = runner.engine.result() }
         guard !DemoMode.isOn else { return }
         do {
             try FileManager.default.createDirectory(
@@ -548,6 +670,9 @@ final class RideController {
                 withIntermediateDirectories: true
             )
             try JSONEncoder().encode(session.snapshot).write(to: saveURL, options: .atomic)
+            if let runner = workout, runner.isRunning {
+                try JSONEncoder().encode(runner.engine).write(to: workoutSaveURL, options: .atomic)
+            }
         } catch {
             log.error("Couldn't save the ride: \(error.localizedDescription, privacy: .public)")
         }
@@ -555,6 +680,11 @@ final class RideController {
 
     private func deleteSave() {
         try? FileManager.default.removeItem(at: saveURL)
+        deleteWorkoutSave()
+    }
+
+    private func deleteWorkoutSave() {
+        try? FileManager.default.removeItem(at: workoutSaveURL)
     }
 
     /// Picks up a ride (or a finished ride's summary) saved before the app closed.
@@ -570,6 +700,11 @@ final class RideController {
             altimeter.start()
             // The route is still picked (it clears when the ride ends).
             startNavigation()
+            // So is the workout, at the step it was on.
+            if let data = try? Data(contentsOf: workoutSaveURL),
+               let engine = try? JSONDecoder().decode(WorkoutEngine.self, from: data), !engine.isFinished {
+                startWorkout(WorkoutRunner(engine: engine))
+            }
             startTicker()
             // The countdown isn't saved: a full interval from here.
             restartReminder()

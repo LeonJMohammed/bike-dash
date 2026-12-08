@@ -5,6 +5,8 @@ import SwiftUI
 /// Cadence | Heart rate, Ascent | Avg pace.
 struct MetricsPage: View {
     let ride: RideController
+    /// On a workout ride: the workout line's tap goes to the workout page.
+    var showWorkout: () -> Void = {}
 
     var body: some View {
         // Redraw once a second for the clock and stale readings.
@@ -17,6 +19,10 @@ struct MetricsPage: View {
             VStack(spacing: 0) {
                 StatusStrip(ride: ride, now: now)
                 HorizontalRule()
+                if let runner = ride.workout {
+                    WorkoutLineView(runner: runner, open: showWorkout)
+                    HorizontalRule()
+                }
                 GeometryReader { geo in
                     // Rows are 1 : 2 : 1 : 1, less the three 1-pt rules.
                     let row = (geo.size.height - 3) / 5

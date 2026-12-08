@@ -2,9 +2,10 @@ import BikeDashCore
 import Foundation
 
 /// For simulator screenshots only. Launch with
-/// `-demo ride|fallback|lap|paused|finished|idle|history|route|routeTurn|offRoute`,
-/// and optionally `-sheet routes|history|settings` and
-/// `-page sensors|sensorData|routePreview`.
+/// `-demo ride|fallback|lap|paused|finished|idle|history|route|routeTurn|offRoute|`
+/// `workout|workoutBanner|workoutLow|workoutMap|workoutDone`, and optionally
+/// `-sheet routes|workouts|history|settings`, `-page sensors|sensorData|routePreview|workoutPreview`
+/// and `-ridePage 1` (the map or number page of a workout ride).
 /// Every scene has a few Strava routes listed and a block round the Savannah
 /// saved; `idle` and the route scenes have it picked, so they show the map.
 /// Shows fake data, uses no Bluetooth, GPS, barometer or Spotify, and saves nothing.
@@ -12,6 +13,11 @@ import Foundation
 /// sensor maths runs as it does on the bike; `fallback` has the speed sensor
 /// switched off, so GPS takes over. The route scenes ride the block: `route`
 /// mid-way along a side, `routeTurn` just before a corner, `offRoute` 60 m off it.
+/// Every scene has four Training Hub workouts listed; `idle` and the workout scenes
+/// have "3 × 8 min sweet spot" armed. The workout scenes start it part-way through
+/// the replay: `workout` in the 2nd interval, `workoutBanner` 6 s before it ends
+/// (the NEXT banner), `workoutLow` pedalling too slowly, `workoutMap` on the
+/// route's map page, `workoutDone` a finished ride with the workout in the summary.
 enum DemoMode {
     static let scene: String? = UserDefaults.standard.string(forKey: "demo")
     static var isOn: Bool { scene != nil }
@@ -19,7 +25,11 @@ enum DemoMode {
     private static let metresPerDegree = GPSFix.earthRadius * .pi / 180
 
     /// The route scenes, and where on the block each ends its replay (metres).
-    private static let routeTargets = ["route": 1100.0, "routeTurn": 1545, "offRoute": 1100]
+    private static let routeTargets = ["route": 1100.0, "routeTurn": 1545, "offRoute": 1100, "workoutMap": 1100]
+    /// The workout scenes, and how far into the workout each replay ends (seconds).
+    private static let workoutAt = ["workout": 1520, "workoutBanner": 1794, "workoutLow": 1520, "workoutMap": 1520,
+                                    "workoutDone": 1900]
+    private static var runsWorkout: Bool { scene.map { workoutAt[$0] != nil } ?? false }
     private static var followsRoute: Bool { scene.map { routeTargets[$0] != nil } ?? false }
     @MainActor private static var demoRoute: Route?
     /// Replayed distance + this = metres along the block.
@@ -36,9 +46,11 @@ enum DemoMode {
     }
 
     @MainActor
-    static func load(ride: RideController, spotify: SpotifyController, history: RideHistory, routes: RouteLibrary) {
+    static func load(ride: RideController, spotify: SpotifyController, history: RideHistory, routes: RouteLibrary,
+                     workouts: WorkoutLibrary) {
         spotify.loadDemo()
         loadRoutes(routes, pick: scene == "idle" || followsRoute)
+        workouts.loadDemo(demoWorkouts, arm: scene == "idle" || runsWorkout ? sweetSpot : nil)
         switch scene {
         case "idle":
             break
@@ -63,7 +75,7 @@ enum DemoMode {
             let progress = replay(into: ride, seconds: 2530)
             switch scene {
             case "paused": ride.pause()
-            case "finished": ride.finish()
+            case "finished", "workoutDone": ride.finish()
             case "lap":
                 ride.lap()
                 keepRiding(ride, from: progress)
@@ -76,11 +88,19 @@ enum DemoMode {
     @MainActor
     private static func replay(into ride: RideController, seconds: Int) -> Progress {
         let start = Date().addingTimeInterval(-Double(seconds))
-        ride.start(at: start)
+        // A workout scene starts its workout part-way through, not at the start.
+        ride.start(at: start, withWorkout: false)
+        let workoutFrom = scene.flatMap { workoutAt[$0] }.map { seconds - $0 }
         var progress = Progress()
         for second in 0...seconds {
             progress.second = second
-            step(ride, &progress, at: start.addingTimeInterval(Double(second)))
+            let time = start.addingTimeInterval(Double(second))
+            step(ride, &progress, at: time)
+            if second == workoutFrom { ride.startDemoWorkout(sweetSpot, at: time) }
+            if let workoutFrom, second > workoutFrom {
+                ride.demoWorkoutSecond(at: time, heartRate: Double(140 + second % 7), cadence: cadenceAt(second),
+                                       speedKph: speedAt(second) * 3.6)
+            }
             if second % 5 == 0 {
                 ride.altimeter.onAltitude?(86 * Double(second) / Double(seconds))
             }
@@ -222,10 +242,57 @@ enum DemoMode {
         7.6 + 0.8 * sin(Double(second) / 40)
     }
 
-    /// About 88 rpm.
+    /// About 88 rpm (about 74 near the end of `workoutLow`, below its 85–95 target).
     private static func cadenceAt(_ second: Int) -> Double {
-        88 + 4 * sin(Double(second) / 25)
+        if scene == "workoutLow", second > 2440 { return 74 + 2 * sin(Double(second) / 5) }
+        return 88 + 4 * sin(Double(second) / 25)
     }
+
+    // MARK: - Workouts
+
+    private static let garminZones = HeartRateZoneTable(from: "garmin", zones: [
+        .init(zone: 1, low: 102, high: 123), .init(zone: 2, low: 124, high: 142), .init(zone: 3, low: 143, high: 164),
+        .init(zone: 4, low: 165, high: 183), .init(zone: 5, low: 184, high: 206),
+    ])
+
+    private static func hrZone(_ n: Int) -> WorkoutTarget {
+        let z = garminZones.zones[n - 1]
+        return WorkoutTarget(kind: .hrZone, zone: n, low: z.low, high: z.high)
+    }
+
+    /// The brief's example: warm-up, 3 × (8 min at 85–95 rpm / 4 min easy), cool-down.
+    static let sweetSpot = Workout(id: "hub-demo-sweet-spot", source: "hub", name: "3 × 8 min sweet spot",
+                                   updatedAt: "2026-12-07T10:00:00Z", hrZones: garminZones, steps: [
+        .step(WorkoutStep(type: .warmup, name: "Warm-up", duration: .time(600), target: hrZone(2), notes: "Easy spin")),
+        .repeat(count: 3, steps: [
+            .step(WorkoutStep(type: .interval, name: "Sweet spot", duration: .time(480),
+                              target: WorkoutTarget(kind: .cadence, low: 85, high: 95), secondaryTarget: hrZone(3))),
+            .step(WorkoutStep(type: .recovery, name: "Recover", duration: .time(240))),
+        ]),
+        .step(WorkoutStep(type: .cooldown, name: "Cool-down", duration: .lapButton)),
+    ])
+
+    private static let demoWorkouts: [Workout] = [
+        sweetSpot,
+        Workout(id: "hub-demo-vo2", source: "hub", name: "5 × 3 min VO2", updatedAt: "2026-12-05T18:00:00Z",
+                hrZones: garminZones, steps: [
+            .step(WorkoutStep(type: .warmup, name: "Warm-up", duration: .time(900), target: hrZone(2))),
+            .repeat(count: 5, steps: [
+                .step(WorkoutStep(type: .interval, name: "Hard", duration: .time(180),
+                                  target: WorkoutTarget(kind: .speed, low: 34, high: 38))),
+                .step(WorkoutStep(type: .recovery, name: "Easy", duration: .time(180))),
+            ]),
+            .step(WorkoutStep(type: .cooldown, name: "Cool-down", duration: .time(600))),
+        ]),
+        Workout(id: "hub-demo-endurance", source: "hub", name: "Endurance 90 min", updatedAt: "2026-11-30T07:00:00Z",
+                hrZones: garminZones, steps: [
+            .step(WorkoutStep(type: .interval, name: "Zone 2", duration: .time(5400), target: hrZone(2))),
+        ]),
+        Workout(id: "hub-demo-brick", source: "hub", name: "Brick: bike 20 km + run 5 km (bike)",
+                updatedAt: "2026-11-28T00:06:42Z", hrZones: garminZones, steps: [
+            .step(WorkoutStep(type: .interval, name: "Interval", duration: .distance(20_000))),
+        ]),
+    ]
 
     /// A sensor clock reading: 1/1024 s ticks, wrapping every 64 s.
     private static func ticks(_ seconds: Double) -> UInt16 {

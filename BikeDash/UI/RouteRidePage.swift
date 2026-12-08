@@ -26,6 +26,8 @@ struct RouteRidePage: View {
     let route: Route
     /// While the ride is under way; before it, the map shows the whole route.
     let navigator: RouteNavigator?
+    /// On a workout ride: the workout line's tap goes to the workout page.
+    var showWorkout: () -> Void = {}
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -47,6 +49,10 @@ struct RouteRidePage: View {
                                 }
                             }
                             .frame(height: height)
+                            HorizontalRule()
+                        }
+                        if let runner = ride.workout {
+                            WorkoutLineView(runner: runner, open: showWorkout)
                             HorizontalRule()
                         }
                         RideMap(route: route, navigator: navigator)

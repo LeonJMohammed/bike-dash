@@ -53,6 +53,8 @@
 	<string>https://jlmoh.com/bike-dash/spotify</string>
 	<key>RoutesServiceURL</key>
 	<string>https://jlmoh.com/bike-dash/routes</string>
+	<key>WorkoutsServiceURL</key>
+	<string>https://jlmoh.com/bike-dash/workouts</string>
 	<key>RoutesAppKey</key>
 	<string>$(BIKE_DASH_ROUTES_KEY)</string>
 	<key>UIBackgroundModes</key>

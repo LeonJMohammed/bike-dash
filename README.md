@@ -122,6 +122,27 @@ Only committed code is built. The Mac's copy updates on every push (`receive.den
 - **Checked on Leon's real route** (simulated ride with drifting GPS error and the GPS course): 20 turns, 12 of them "turn around", each warned once 60 to 120 m before, no false off-route alerts.
 - **Demo:** `-demo route` rides the Savannah block, `-demo routeTurn` is just before a corner, `-demo offRoute` is 60 m off it; `-demo idle` shows the picked route before the ride.
 
+## Workouts
+Structured bike workouts on the handlebars, after the Garmin Edge's workout screen. Training Hub's Workout builder is the source of truth: a workout is built and saved there once, Send to Garmin puts it on the watch, and Bike Dash pulls the same copy from the home PC (below). The watch records the ride; Bike Dash only shows the workout, and its results stay on the phone.
+- **Opening it:** the **bars** button next to Routes (before a ride only; lime while a workout is armed) opens Workouts: the workout armed for the next ride, the workouts saved on this phone, and Training Hub's bike workouts (pull down to refresh). Rows show the total time ("~" when a step isn't timed), the step count and a HUB badge (a STALE badge will mark cached Garmin lists).
+- **The preview:** total time and steps, the workout as bars (width by time, height by target, colour by kind), and the steps with repeats grouped ("3 ×" with its steps). **USE FOR NEXT RIDE** saves it on the phone and arms it. One at a time: arming another replaces it; **Clear** removes it.
+- **Offline:** saved workouts run in Airplane mode. With the PC unreachable the list says "PC offline" and the saved copies still open.
+- **Starting:** with a workout armed, a strip above the ride buttons says "Start with workout: <name>". START runs it; **RIDE WITHOUT WORKOUT** starts a normal ride and keeps it armed. A route can be picked as well.
+- **One ride (like routes):** the workout clears when the ride that ran it ends.
+- **The workout page** opens first; swipe to the map (or the numbers) and back. The other page gains a compact workout line (step, time left, in-range dot; a tap goes back). From the top:
+  - the step name in its kind's colour, "Step 4 of 9" and "Interval 2 of 3";
+  - the **target gauge**: the range marked, a marker at the live value, blue below, green in range, red above, the value large beside it and the range under it ("85–95 rpm", "Zone 3 · 143–164 bpm"); a second, smaller gauge for a secondary target; no gauge for no target, and bigger numbers instead;
+  - what's left of the step, big, with a progress bar (an open step counts up: "TAP NEXT WHEN READY");
+  - heart rate, cadence, speed and workout time;
+  - "Next: Recover 4:00 · no target", and the bars with finished steps dimmed and a marker;
+  - **PREV**, **NEXT** and **HOLD TO END** (1 s). END leaves a normal ride running. LAP on a workout ride moves on a step, as on the Edge (and still records a lap; the lap summary doesn't cover the workout page).
+- **The step engine** (`WorkoutEngine` in core, 13 tests) expands repeats, runs timed steps on the ride's moving time (so they stop while paused, manually or by auto-pause), distance steps on the ride's distance (the wheel sensor, GPS when it drops out), ends "until HR above/below" steps once heart rate holds past it for 5 s, and judges in range on a 3-second average so a spike doesn't flip the gauge. Missing heart rate or cadence shows "--" and greys the gauge; the step goes on. Power targets show "no power source" until there's a power meter.
+- **Alerts:** 3-2-1 beeps and a full-screen "NEXT" banner for the last 3 seconds of a step; a tone, a buzz and a "NOW" banner for 3 seconds at each new step (and the screen brightens); after 10 seconds outside the target, one short buzz and "SPEED UP" / "SLOW DOWN" under the gauge, at most every 30 seconds (Settings › Workouts › Out-of-range nudges, on to start). The beeps are generated tones played through an audio session that **ducks** other audio, so Spotify dips instead of pausing; they play with the ringer switch off too. An eat / drink reminder waits until a workout banner has gone, so they never overlap.
+- **Lock screen:** the Live Activity adds the step, its time left (counting down by itself for a timed step) and the target range.
+- **Summary:** the ride summary gets a workout section (time, steps done of all, time in target as a percentage, and each step planned against actual with average heart rate, cadence, speed and time in range; skipped steps in orange). History rows show the workout and its score. It's kept on the phone only.
+- **If the app closes mid-ride**, the workout carries on at its step (`Application Support/workout-run.json`, saved with the ride).
+- **Demo:** `-demo idle -sheet workouts [-page workoutPreview]`, and `-demo workout|workoutBanner|workoutLow|workoutDone`, `-demo workoutMap -ridePage 1`.
+
 ### Routes service (home PC)
 The same PC service, the same port 3010 and the same launcher also serve your saved Strava routes for the Routes screen, at `https://jlmoh.com/bike-dash/routes/`. The code is in `server/strava-routes.js` and the tests are in `server/strava-routes.test.js`.
 - **Endpoints:**
@@ -145,7 +166,7 @@ The same PC service, the same port 3010 and the same launcher also serve your sa
   - GPX files are capped at 15 MB.
 
 ### Workouts service (home PC)
-The same PC service, port and launcher serve bike workouts for the coming Workouts screen, at `https://jlmoh.com/bike-dash/workouts`. Code in `server/workouts.js`, tests in `server/workouts.test.js`. It uses the routes app key (same auth), so the phone needs no new secret.
+The same PC service, port and launcher serve bike workouts for the Workouts screen, at `https://jlmoh.com/bike-dash/workouts`. Code in `server/workouts.js`, tests in `server/workouts.test.js`. It uses the routes app key (same auth), so the phone needs no new secret.
 - **Endpoints:**
   - `GET ?source=hub` returns `{ source, stale, workouts: [{ id, source, name, sport, totalSeconds, totalIsEstimate, stepCount, updatedAt }] }`, newest first. `stepCount` counts repeats expanded; `totalIsEstimate` is true when a step isn't timed (distance at the target speed or 25 km/h, a lap-button step as 5 minutes).
   - `GET <source>/<id>` returns one workout in the common format: `steps` of `{ type, name, duration, target, notes? }` and `{ type: "repeat", count, steps }`, plus `hrZones`. The format is written out at the top of `server/workouts.js`. The id works with or without its `hub-` prefix.

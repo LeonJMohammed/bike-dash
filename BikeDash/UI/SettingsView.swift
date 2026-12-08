@@ -25,6 +25,7 @@ struct SettingsView: View {
     @AppStorage(Theme.albumColourKey) private var albumColour = false
     @AppStorage(ScreenDimmer.enabledKey) private var dimEnabled = true
     @AppStorage(ScreenDimmer.levelKey) private var dimLevel = ScreenDimming.defaultLevel
+    @AppStorage(WorkoutRunner.nudgesKey) private var workoutNudges = true
     /// While the dimming slider moves, the screen shows that level; this is
     /// the brightness to go back to.
     @State private var brightnessBeforePreview: CGFloat?
@@ -97,6 +98,14 @@ struct SettingsView: View {
                     Text("Eating and drinking")
                 } footer: {
                     Text(reminderFooter)
+                }
+
+                Section {
+                    Toggle("Out-of-range nudges", isOn: $workoutNudges)
+                } header: {
+                    Text("Workouts")
+                } footer: {
+                    Text("After 10 seconds outside a step's target: one short buzz and \"Speed up\" or \"Slow down\", at most every 30 seconds. Step changes always beep and buzz; the beeps dip Spotify for a moment instead of pausing it.")
                 }
 
                 Section {

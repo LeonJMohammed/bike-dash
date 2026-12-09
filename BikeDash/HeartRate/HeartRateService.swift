@@ -29,6 +29,10 @@ final class HeartRateService: NSObject {
 
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var watch: CBPeripheral?
+    /// The watch "Forget watch" let go of. Garmin Connect keeps that watch
+    /// linked to the phone, so without this the search picks it straight back
+    /// up. Not saved: relaunching the app finds it again if it's the only one.
+    @ObservationIgnored private var forgottenWatchID: UUID?
     /// Demo mode (simulator screenshots): a fixed reading and no Bluetooth.
     @ObservationIgnored private var demoBPM: Int?
 
@@ -72,6 +76,7 @@ final class HeartRateService: NSObject {
 
     /// Forgets the remembered watch and looks for one again.
     func forgetWatch() {
+        forgottenWatchID = watch?.identifier ?? savedWatchID
         if let watch { central?.cancelPeripheralConnection(watch) }
         watch = nil
         deviceName = nil
@@ -103,7 +108,7 @@ final class HeartRateService: NSObject {
                 link(match)
                 return
             }
-        } else if let first = connected.first {
+        } else if let first = connected.first(where: { $0.identifier != forgottenWatchID }) {
             link(first)
             return
         }
@@ -169,7 +174,7 @@ extension HeartRateService: @preconcurrency CBCentralManagerDelegate {
     ) {
         // Once a watch is remembered, ignore other riders' straps on group rides.
         if let id = savedWatchID, peripheral.identifier != id { return }
-        guard watch == nil else { return }
+        guard watch == nil, peripheral.identifier != forgottenWatchID else { return }
         if let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String { deviceName = name }
         log.info("Found \(peripheral.name ?? "an unnamed device", privacy: .public), RSSI \(RSSI.intValue)")
         link(peripheral)

@@ -173,7 +173,8 @@ struct SettingsView: View {
                 } header: {
                     Text("Heart rate")
                 } footer: {
-                    Text(zonesFooter)
+                    Text("To change watch: turn on Broadcast Heart Rate on the new watch, then tap Forget watch. "
+                        + zonesFooter)
                 }
 
                 Section {

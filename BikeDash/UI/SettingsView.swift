@@ -153,7 +153,9 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Watch", value: ride.heartRate.deviceName ?? "None yet")
-                    LabeledContent("Status", value: ride.heartRate.statusText)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        LabeledContent("Status", value: ride.heartRate.statusText(at: context.date))
+                    }
                     if ride.heartRate.deviceName != nil {
                         Button("Forget watch", role: .destructive) {
                             ride.heartRate.forgetWatch()

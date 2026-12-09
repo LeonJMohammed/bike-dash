@@ -62,7 +62,12 @@ final class HeartRateService: NSObject {
         return latest.bpm
     }
 
-    var statusText: String {
+    /// Linked is not the same as receiving: a watch Garmin Connect keeps linked
+    /// sends nothing until Broadcast Heart Rate is on, so say so.
+    func statusText(at now: Date) -> String {
+        if state == .connected, bpm(at: now) == nil {
+            return "Linked, no heart rate yet (turn on Broadcast Heart Rate)"
+        }
         switch state {
         case .starting: return "Starting Bluetooth"
         case .bluetoothOff: return "Bluetooth is off"

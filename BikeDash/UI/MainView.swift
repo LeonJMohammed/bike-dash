@@ -63,6 +63,8 @@ struct MainView: View {
                     .ignoresSafeArea()
             }
         }
+        // Indoors the lines and labels turn violet (not the sheets or the summary).
+        .environment(\.rideAccent, ride.showsIndoor ? Theme.indoor : nil)
         .background(Color.black.ignoresSafeArea())
         .onChange(of: ride.workout == nil) { _, none in
             // A workout starting opens on its page (`-ridePage 1`: the other, for screenshots).

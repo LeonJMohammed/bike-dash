@@ -68,7 +68,7 @@ Only committed code is built. The Mac's copy updates on every push (`receive.den
 
 ## Indoor rides
 - **For a wheel-on trainer.** Move the speed sensor to the rear hub (the pairing stays: it's the same sensor), and the rear wheel's turns give speed and distance as the front wheel's do outside. Left on the rear hub, it works outside too: the wheel size is the same.
-- **The switch:** before a ride, tap OUTDOOR / INDOOR at the top right of the ride screen (remembered). A ride keeps the mode it started in, and an indoor ride shows a violet INDOOR badge there.
+- **The switch:** before a ride, tap OUTDOOR / INDOOR at the top right of the ride screen (remembered). A ride keeps the mode it started in, and an indoor ride shows a violet INDOOR badge there. In indoor mode the ride screen's labels and grid lines turn violet (the numbers stay white, warnings stay orange), so it looks different at a glance, before and during the ride and on the workout page.
 - **What changes indoors:** speed and distance come only from the speed sensor, whatever Settings > Speed from says. GPS never runs: no fallback (a dropped sensor shows SPEED · WAITING FOR SENSOR), and a picked route isn't followed; it stays picked for the next ride outside. The barometer stays off (it would only pick up the weather and the air conditioning), so ASCENT becomes AVG SPEED. Auto-pause, laps, workouts, reminders, dimming, the zone strip and the Live Activity work as outside.
 - **Afterwards:** the summary says INDOOR RIDE FINISHED and shows Avg pace and Elapsed in place of Ascent; History labels the ride Indoor and leaves out the climb. The watch still records the ride: start an indoor bike activity on it.
 

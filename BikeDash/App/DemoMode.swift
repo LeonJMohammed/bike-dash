@@ -3,7 +3,7 @@ import Foundation
 
 /// For simulator screenshots only. Launch with
 /// `-demo ride|fallback|lap|paused|finished|idle|history|route|routeTurn|offRoute|`
-/// `workout|workoutBanner|workoutLow|workoutMap|workoutDone|indoorIdle|indoor|indoorDone`, and optionally
+/// `workout|workoutBanner|workoutLow|workoutMap|workoutDone|indoorIdle|indoor|indoorDone|indoorWorkout`, and optionally
 /// `-sheet routes|workouts|history|settings`, `-page sensors|sensorData|routePreview|workoutPreview`
 /// and `-ridePage 1` (the map or number page of a workout ride).
 /// Every scene has a few Strava routes listed and a block round the Savannah
@@ -19,7 +19,7 @@ import Foundation
 /// (the NEXT banner), `workoutLow` pedalling too slowly, `workoutMap` on the
 /// route's map page, `workoutDone` a finished ride with the workout in the summary.
 /// The indoor scenes have indoor mode on (every other scene has it off): `indoorIdle`
-/// before the ride, `indoor` riding the trainer, `indoorDone` its summary. History
+/// before the ride, `indoor` riding the trainer, `indoorDone` its summary, `indoorWorkout` a workout on the trainer. History
 /// has one indoor ride.
 enum DemoMode {
     static let scene: String? = UserDefaults.standard.string(forKey: "demo")
@@ -31,7 +31,7 @@ enum DemoMode {
     private static let routeTargets = ["route": 1100.0, "routeTurn": 1545, "offRoute": 1100, "workoutMap": 1100]
     /// The workout scenes, and how far into the workout each replay ends (seconds).
     private static let workoutAt = ["workout": 1520, "workoutBanner": 1794, "workoutLow": 1520, "workoutMap": 1520,
-                                    "workoutDone": 1900]
+                                    "workoutDone": 1900, "indoorWorkout": 1520]
     private static var runsWorkout: Bool { scene.map { workoutAt[$0] != nil } ?? false }
     private static var followsRoute: Bool { scene.map { routeTargets[$0] != nil } ?? false }
     @MainActor private static var demoRoute: Route?

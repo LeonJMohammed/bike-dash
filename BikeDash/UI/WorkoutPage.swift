@@ -8,6 +8,8 @@ import SwiftUI
 struct WorkoutPage: View {
     let ride: RideController
     let runner: WorkoutRunner
+    /// Indoors: violet labels and lines.
+    @Environment(\.rideAccent) private var accent
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -117,7 +119,7 @@ struct WorkoutPage: View {
         VStack(spacing: 0) {
             Text(label)
                 .font(Theme.label)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(accent ?? Color.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(value)

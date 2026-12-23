@@ -39,15 +39,32 @@ enum Theme {
     static let pillLabel = Font.system(size: 17, weight: .heavy).width(.condensed)
 }
 
+extension EnvironmentValues {
+    /// Set on the ride screen in indoor mode: the lines and labels take this
+    /// colour (the numbers stay white), so an indoor ride looks different at a glance.
+    @Entry var rideAccent: Color? = nil
+}
+
+extension Theme {
+    /// A dividing line: grey, or the ride accent dimmed a little.
+    static func rule(_ accent: Color?) -> Color {
+        accent.map { $0.opacity(0.7) } ?? divider
+    }
+}
+
 struct HorizontalRule: View {
+    @Environment(\.rideAccent) private var accent
+
     var body: some View {
-        Theme.divider.frame(height: 1)
+        Theme.rule(accent).frame(height: 1)
     }
 }
 
 struct VerticalRule: View {
+    @Environment(\.rideAccent) private var accent
+
     var body: some View {
-        Theme.divider.frame(width: 1)
+        Theme.rule(accent).frame(width: 1)
     }
 }
 
@@ -57,12 +74,13 @@ struct MetricTile: View {
     let value: String
     let size: CGFloat
     var labelColor: Color = .white
+    @Environment(\.rideAccent) private var accent
 
     var body: some View {
         VStack(spacing: size * 0.06) {
             Text(label)
                 .font(Theme.label)
-                .foregroundStyle(labelColor)
+                .foregroundStyle(labelColor == .white ? (accent ?? .white) : labelColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(value)

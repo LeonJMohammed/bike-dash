@@ -342,6 +342,11 @@ final class RideController {
         return Int((seconds / 60).rounded(.up))
     }
 
+    /// The screen looks indoor: before a ride the switch decides, then the ride's own mode.
+    var showsIndoor: Bool {
+        session.state == .idle ? indoor : session.indoor
+    }
+
     /// The OUTDOOR / INDOOR switch, before a ride only: a ride keeps the mode it started in.
     func setIndoor(_ on: Bool) {
         guard !session.isActive else { return }

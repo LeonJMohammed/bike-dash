@@ -65,8 +65,7 @@ struct MetricsPage: View {
                         .frame(height: row)
                         HorizontalRule()
                         HStack(spacing: 0) {
-                            // Before a ride the switch decides; then the ride's own mode.
-                            if session.state == .idle ? ride.indoor : session.indoor {
+                            if ride.showsIndoor {
                                 // No climbing on a trainer: the average speed instead.
                                 MetricTile(label: "AVG SPEED", value: session.averageSpeed(at: now).map { RideFormat.speed($0) } ?? "--", size: row * 0.56)
                             } else {

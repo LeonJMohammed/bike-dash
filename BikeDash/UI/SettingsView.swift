@@ -137,7 +137,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Speed and distance")
                 } footer: {
-                    Text("With Sensor, GPS stays off. It only takes over if the speed sensor is disconnected for 10 s during a ride, and GPS FALLBACK shows at the top. For exact distance, measure one turn of the front wheel in mm.")
+                    Text("With Sensor, GPS stays off. It only takes over if the speed sensor is disconnected for 10 s during a ride, and GPS FALLBACK shows at the top. For exact distance, measure one turn of the front wheel in mm. Indoors (the OUTDOOR / INDOOR switch at the top of the ride screen, on a wheel-on trainer), speed and distance come only from the speed sensor, which goes on the rear hub; GPS never runs.")
                 }
 
                 Section {

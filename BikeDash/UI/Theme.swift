@@ -15,6 +15,8 @@ enum Theme {
     static let route = Color(red: 0.024, green: 0.714, blue: 0.831)
     /// The workout button, rows and line: lime, apart from the route's cyan.
     static let workout = Color(red: 0.64, green: 0.90, blue: 0.21)
+    /// Indoor mode (the switch and the INDOOR badge): violet, apart from the others.
+    static let indoor = Color(red: 0.66, green: 0.55, blue: 0.98)
     /// The target gauge, as on a Garmin Edge: blue below, green in range, red above.
     static let gaugeBelow = Color(red: 0.23, green: 0.53, blue: 1.0)
     static let gaugeIn = Color(red: 0.20, green: 0.80, blue: 0.35)

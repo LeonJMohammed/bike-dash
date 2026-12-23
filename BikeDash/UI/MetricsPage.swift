@@ -2,7 +2,7 @@ import BikeDashCore
 import SwiftUI
 
 /// The main bike-computer page: a status strip, then Distance | Time, Speed,
-/// Cadence | Heart rate, Ascent | Avg pace.
+/// Cadence | Heart rate, Ascent | Avg pace (indoors: Avg speed | Avg pace).
 struct MetricsPage: View {
     let ride: RideController
     /// On a workout ride: the workout line's tap goes to the workout page.
@@ -65,7 +65,13 @@ struct MetricsPage: View {
                         .frame(height: row)
                         HorizontalRule()
                         HStack(spacing: 0) {
-                            MetricTile(label: "ASCENT", value: RideFormat.metres(session.ascent), size: row * 0.56)
+                            // Before a ride the switch decides; then the ride's own mode.
+                            if session.state == .idle ? ride.indoor : session.indoor {
+                                // No climbing on a trainer: the average speed instead.
+                                MetricTile(label: "AVG SPEED", value: session.averageSpeed(at: now).map { RideFormat.speed($0) } ?? "--", size: row * 0.56)
+                            } else {
+                                MetricTile(label: "ASCENT", value: RideFormat.metres(session.ascent), size: row * 0.56)
+                            }
                             VerticalRule()
                             MetricTile(label: "AVG PACE", value: RideFormat.pace(session.averagePace(at: now)), size: row * 0.56)
                         }

@@ -86,6 +86,8 @@ public struct RideSession: Sendable {
         public var batteryAtEnd: Int?
         /// The workout ridden, if any (set by the app as it goes and at the end).
         public var workoutResult: WorkoutResult?
+        /// An indoor ride (on a trainer): no GPS, no ascent. Optional so older rides load.
+        public var indoor: Bool?
     }
 
     /// Can change mid-ride (the auto-pause switch in Settings).
@@ -109,6 +111,8 @@ public struct RideSession: Sendable {
     public var batteryAtEnd: Int?
     /// The workout ridden on this ride, if any (set by the app).
     public var workoutResult: WorkoutResult?
+    /// Ridden indoors on a trainer (set by the app at the start).
+    public var indoor = false
 
     private var movingBefore: TimeInterval = 0
     private var altitude = AscentCounter()
@@ -155,6 +159,7 @@ public struct RideSession: Sendable {
         batteryAtStart = snapshot.batteryAtStart
         batteryAtEnd = snapshot.batteryAtEnd
         workoutResult = snapshot.workoutResult
+        indoor = snapshot.indoor ?? false
     }
 
     public var snapshot: Snapshot {
@@ -177,7 +182,8 @@ public struct RideSession: Sendable {
             routeName: routeName,
             batteryAtStart: batteryAtStart,
             batteryAtEnd: batteryAtEnd,
-            workoutResult: workoutResult
+            workoutResult: workoutResult,
+            indoor: indoor ? true : nil
         )
     }
 

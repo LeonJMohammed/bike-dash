@@ -6,6 +6,10 @@ import Foundation
 /// over once the speed sensor has been disconnected for `fallbackAfter`, and
 /// hands back once the sensor has been connected again for `recoverAfter`, so
 /// a flaky connection doesn't switch GPS on and off.
+///
+/// Indoors (on a trainer) there is no GPS to fall back on: speed and distance
+/// come from the wheel sensor whatever the preference, and a dropped sensor
+/// shows as no speed.
 public struct SpeedSourcePicker: Equatable, Sendable {
     public enum Preference: String, Codable, CaseIterable, Sendable {
         case sensor
@@ -20,6 +24,8 @@ public struct SpeedSourcePicker: Equatable, Sendable {
     }
 
     public var preference: Preference
+    /// An indoor ride, or indoor mode picked for the next one: sensor only.
+    public var indoor = false
     public let fallbackAfter: TimeInterval
     public let recoverAfter: TimeInterval
     public private(set) var source: Source
@@ -53,7 +59,11 @@ public struct SpeedSourcePicker: Equatable, Sendable {
         }
 
         let before = source
-        if preference == .gps {
+        if indoor {
+            source = .sensor
+            sensorDownSince = nil
+            sensorBackSince = nil
+        } else if preference == .gps {
             source = .gps
             sensorDownSince = nil
             sensorBackSince = nil

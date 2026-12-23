@@ -3,7 +3,7 @@ import Foundation
 
 /// For simulator screenshots only. Launch with
 /// `-demo ride|fallback|lap|paused|finished|idle|history|route|routeTurn|offRoute|`
-/// `workout|workoutBanner|workoutLow|workoutMap|workoutDone`, and optionally
+/// `workout|workoutBanner|workoutLow|workoutMap|workoutDone|indoorIdle|indoor|indoorDone`, and optionally
 /// `-sheet routes|workouts|history|settings`, `-page sensors|sensorData|routePreview|workoutPreview`
 /// and `-ridePage 1` (the map or number page of a workout ride).
 /// Every scene has a few Strava routes listed and a block round the Savannah
@@ -18,6 +18,9 @@ import Foundation
 /// the replay: `workout` in the 2nd interval, `workoutBanner` 6 s before it ends
 /// (the NEXT banner), `workoutLow` pedalling too slowly, `workoutMap` on the
 /// route's map page, `workoutDone` a finished ride with the workout in the summary.
+/// The indoor scenes have indoor mode on (every other scene has it off): `indoorIdle`
+/// before the ride, `indoor` riding the trainer, `indoorDone` its summary. History
+/// has one indoor ride.
 enum DemoMode {
     static let scene: String? = UserDefaults.standard.string(forKey: "demo")
     static var isOn: Bool { scene != nil }
@@ -49,11 +52,12 @@ enum DemoMode {
     static func load(ride: RideController, spotify: SpotifyController, history: RideHistory, routes: RouteLibrary,
                      workouts: WorkoutLibrary) {
         spotify.loadDemo()
+        ride.setIndoor(scene?.hasPrefix("indoor") == true)
         loadRoutes(routes, pick: scene == "idle" || followsRoute)
         workouts.loadDemo(demoWorkouts, garmin: garminWorkouts, today: [garminWorkouts[0]],
                           arm: scene == "idle" || runsWorkout ? sweetSpot : nil)
         switch scene {
-        case "idle":
+        case "idle", "indoorIdle":
             break
         case "history":
             for (daysAgo, minutes, kmh) in [(1, 42.0, 27.3), (3, 65.0, 25.1), (6, 31.0, 28.8)] {
@@ -62,6 +66,10 @@ enum DemoMode {
                         record.routeName = "Savannah block"
                         record.batteryAtStart = 94
                         record.batteryAtEnd = 86
+                    }
+                    if daysAgo == 3 {
+                        record.indoor = true
+                        record.ascent = 0
                     }
                     history.add(record)
                 }
@@ -76,7 +84,7 @@ enum DemoMode {
             let progress = replay(into: ride, seconds: 2530)
             switch scene {
             case "paused": ride.pause()
-            case "finished", "workoutDone": ride.finish()
+            case "finished", "workoutDone", "indoorDone": ride.finish()
             case "lap":
                 ride.lap()
                 keepRiding(ride, from: progress)
@@ -102,7 +110,7 @@ enum DemoMode {
                 ride.demoWorkoutSecond(at: time, heartRate: Double(140 + second % 7), cadence: cadenceAt(second),
                                        speedKph: speedAt(second) * 3.6)
             }
-            if second % 5 == 0 {
+            if second % 5 == 0, !ride.session.indoor {
                 ride.altimeter.onAltitude?(86 * Double(second) / Double(seconds))
             }
             if second % 10 == 0 {

@@ -14,6 +14,9 @@ private let log = Logger(subsystem: "com.jlmoh.bikedash", category: "ride")
 /// Speed and distance come from the speed sensor unless Settings says GPS.
 /// GPS then runs only as a fallback, when the sensor drops out mid-ride, or
 /// to follow a route picked for the ride (still not for speed or distance).
+///
+/// Indoors (a wheel-on trainer, the speed sensor on the rear hub) GPS never
+/// runs: no fallback, no route, and no barometer ascent.
 @MainActor
 @Observable
 final class RideController {
@@ -21,6 +24,9 @@ final class RideController {
     /// The Settings switch; it also applies to a ride under way.
     private(set) var autoPause: Bool
     private(set) var picker: SpeedSourcePicker
+    /// Indoor mode: picked before a ride (remembered), then fixed for that ride.
+    private(set) var indoor: Bool
+    private static let indoorKey = "indoorMode"
     let heartRate: HeartRateService
     let sensors: CyclingSensorService
     let location: LocationService
@@ -108,7 +114,10 @@ final class RideController {
         self.autoLapKm = autoLapKm
         let preference = UserDefaults.standard.string(forKey: Self.speedSourceKey)
             .flatMap(SpeedSourcePicker.Preference.init(rawValue:)) ?? .sensor
-        let picker = SpeedSourcePicker(preference: preference)
+        var picker = SpeedSourcePicker(preference: preference)
+        let indoor = UserDefaults.standard.bool(forKey: Self.indoorKey)
+        picker.indoor = indoor
+        self.indoor = indoor
         self.picker = picker
         session = RideSession(settings: Self.sessionSettings(autoPause: autoPause, source: picker.source, autoLapKm: autoLapKm))
         location.onFix = { [weak self] fix in
@@ -144,8 +153,12 @@ final class RideController {
     /// START. With a workout armed, the ride runs it unless `withWorkout` is
     /// false ("Ride without workout", which keeps it armed).
     func start(at time: Date = Date(), withWorkout: Bool = true) {
-        session.resetAltitudeReference()
-        altimeter.start()
+        session.indoor = indoor
+        if !indoor {
+            // Indoors the barometer only picks up the weather and the air conditioning.
+            session.resetAltitudeReference()
+            altimeter.start()
+        }
         session.batteryAtStart = Battery.percent()
         session.start(at: time)
         // Before the speed source is picked, so GPS starts for the route.
@@ -200,7 +213,8 @@ final class RideController {
             history.add(record)
         }
         // A route was for this ride only (Leon's choice): the next is a normal ride.
-        routes.rideFinished()
+        // An indoor ride didn't use it, so it stays picked for the next one outside.
+        if !session.indoor { routes.rideFinished() }
         // So is the workout, if this ride ran it.
         workouts.rideFinished(ranWorkout: session.workoutResult?.workoutID)
         workout = nil
@@ -328,6 +342,15 @@ final class RideController {
         return Int((seconds / 60).rounded(.up))
     }
 
+    /// The OUTDOOR / INDOOR switch, before a ride only: a ride keeps the mode it started in.
+    func setIndoor(_ on: Bool) {
+        guard !session.isActive else { return }
+        indoor = on
+        UserDefaults.standard.set(on, forKey: Self.indoorKey)
+        picker.indoor = on
+        refreshSource(at: Date())
+    }
+
     func setSpeedPreference(_ preference: SpeedSourcePicker.Preference) {
         UserDefaults.standard.set(preference.rawValue, forKey: Self.speedSourceKey)
         picker.preference = preference
@@ -372,13 +395,14 @@ final class RideController {
     /// picked for it. Nil means the normal ride screen.
     var mapRoute: Route? {
         if let navigator { return navigator.route }
-        guard session.state == .idle, let saved = routes.nextRide else { return nil }
+        // Indoors the picked route waits for the next ride outside.
+        guard session.state == .idle, !indoor, let saved = routes.nextRide else { return nil }
         return routes.route(for: saved)
     }
 
     /// A ride is starting (or being picked up again) with a route picked.
     private func startNavigation() {
-        guard let saved = routes.nextRide, let route = routes.route(for: saved) else {
+        guard !session.indoor, let saved = routes.nextRide, let route = routes.route(for: saved) else {
             navigator = nil
             return
         }
@@ -696,8 +720,13 @@ final class RideController {
         log.info("Restored a ride in state \(String(describing: snapshot.state), privacy: .public)")
         lapsSeen = session.laps.count
         if session.isActive {
-            session.resetAltitudeReference()
-            altimeter.start()
+            // The ride keeps the mode it started in.
+            indoor = session.indoor
+            picker.indoor = indoor
+            if !indoor {
+                session.resetAltitudeReference()
+                altimeter.start()
+            }
             // The route is still picked (it clears when the ride ends).
             startNavigation()
             // So is the workout, at the step it was on.

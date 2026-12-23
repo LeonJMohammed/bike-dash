@@ -24,6 +24,8 @@ public struct RideRecord: Codable, Hashable, Identifiable, Sendable {
     public var batteryAtEnd: Int? = nil
     /// The workout ridden, with how each step went (kept on the phone only).
     public var workout: WorkoutResult? = nil
+    /// Ridden indoors on a trainer; nil for outdoor rides and older ones.
+    public var indoor: Bool? = nil
 
     /// "Battery 92% → 81%", when both ends are known.
     public var batteryText: String? {
@@ -67,7 +69,8 @@ extension RideSession {
             routeName: routeName,
             batteryAtStart: batteryAtStart,
             batteryAtEnd: batteryAtEnd,
-            workout: workoutResult
+            workout: workoutResult,
+            indoor: indoor ? true : nil
         )
     }
 }

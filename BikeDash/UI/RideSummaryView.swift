@@ -23,7 +23,11 @@ struct RideSummaryView: View {
                         "MAX SPEED", RideFormat.speed(record.maxSpeed)
                     )
                     HorizontalRule()
-                    pair("ASCENT", RideFormat.metres(record.ascent), "AVG PACE", RideFormat.pace(record.averagePace))
+                    if record.indoor == true {
+                        pair("AVG PACE", RideFormat.pace(record.averagePace), "ELAPSED", RideFormat.clock(record.elapsedTime))
+                    } else {
+                        pair("ASCENT", RideFormat.metres(record.ascent), "AVG PACE", RideFormat.pace(record.averagePace))
+                    }
                     HorizontalRule()
                     pair(
                         "AVG HR", record.averageHeartRate.map { "\($0)" } ?? "--",
@@ -64,13 +68,14 @@ struct RideSummaryView: View {
     /// Elapsed time, then the route and the battery used, when there are any.
     private var footnote: String {
         var lines = ["Elapsed \(RideFormat.clock(record.elapsedTime)) · Garmin has the full record"]
+        if record.indoor == true { lines.append("Indoor ride: distance from the rear wheel on the trainer") }
         if let routeName = record.routeName { lines.append("Route: \(routeName)") }
         if let battery = record.batteryText { lines.append(battery) }
         return lines.joined(separator: "\n")
     }
 
     private var title: String {
-        if onDone != nil { return "RIDE FINISHED" }
+        if onDone != nil { return record.indoor == true ? "INDOOR RIDE FINISHED" : "RIDE FINISHED" }
         return record.startedAt
             .formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
             .uppercased()

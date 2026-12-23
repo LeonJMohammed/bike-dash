@@ -66,6 +66,12 @@ Only committed code is built. The Mac's copy updates on every push (`receive.den
 - **Auto-pause with the sensor:** it pauses as soon as the wheel stops (no turn for 3 s), counted from its last turn, and resumes as soon as it turns again.
 - **Sensor data** (Settings) shows the raw values: packets, flags, turn counts, event times, the last interval and what they work out to.
 
+## Indoor rides
+- **For a wheel-on trainer.** Move the speed sensor to the rear hub (the pairing stays: it's the same sensor), and the rear wheel's turns give speed and distance as the front wheel's do outside. Left on the rear hub, it works outside too: the wheel size is the same.
+- **The switch:** before a ride, tap OUTDOOR / INDOOR at the top right of the ride screen (remembered). A ride keeps the mode it started in, and an indoor ride shows a violet INDOOR badge there.
+- **What changes indoors:** speed and distance come only from the speed sensor, whatever Settings > Speed from says. GPS never runs: no fallback (a dropped sensor shows SPEED · WAITING FOR SENSOR), and a picked route isn't followed; it stays picked for the next ride outside. The barometer stays off (it would only pick up the weather and the air conditioning), so ASCENT becomes AVG SPEED. Auto-pause, laps, workouts, reminders, dimming, the zone strip and the Live Activity work as outside.
+- **Afterwards:** the summary says INDOOR RIDE FINISHED and shows Avg pace and Elapsed in place of Ascent; History labels the ride Indoor and leaves out the climb. The watch still records the ride: start an indoor bike activity on it.
+
 ## Ride theme
 - **OLED black** (the default) keeps every pixel off except the ones that mean something: the numbers, the status dots and alerts. Buttons are outlines, and the music bar is black unless "Album colour behind the music" is on. **Standard** is the earlier look, with filled buttons and the album-coloured bar.
 - **Dimming** (Settings > Display, on by default): during a ride the screen dims after 10 seconds without a touch, to the "Dimmed brightness" level (20% to start; the slider shows the level while you drag it). Any touch anywhere brightens it again, and laps, eating reminders and heart rate zone changes will too as they arrive (`RideController.wakeScreen()`). The brightness goes back to normal when the ride ends, or when Control Center, a call or another app covers Bike Dash. A screen that's already darker than the level is left alone. The screen never locks during a ride.

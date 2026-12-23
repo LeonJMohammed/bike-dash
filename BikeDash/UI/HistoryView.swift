@@ -62,6 +62,11 @@ struct HistoryRow: View {
             Text(detail)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(Theme.dim)
+            if record.indoor == true {
+                Label("Indoor", systemImage: "house.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.indoor)
+            }
             if let routeName = record.routeName {
                 Label(routeName, systemImage: "map")
                     .font(.subheadline)
@@ -88,7 +93,7 @@ struct HistoryRow: View {
         if let bpm = record.averageHeartRate {
             parts.append("\(bpm) bpm")
         }
-        parts.append(RideFormat.metres(record.ascent) + " m up")
+        if record.indoor != true { parts.append(RideFormat.metres(record.ascent) + " m up") }
         if !record.splits.isEmpty {
             parts.append("\(record.splits.count) laps")
         }
